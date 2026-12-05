@@ -268,18 +268,31 @@ function flipSwitch(id) {
 // tell main, then fetch what a switch that just came on makes available
 async function applySwitches(changed) {
   await window.deck.switches(sw);
-  if ('pc' in changed) {
+  if ('pc' in changed || 'rdns' in changed) {
     if (!sw.pc) net.pc = null;
-    window.deck.home().then((h) => net.setHome(h));
+    window.deck.home().then((h) => net.setHome(h)); // router and DNS names come and go with ADDRESS NAMES
   }
-  if ('traces' in changed) {
-    if (sw.traces) window.deck.route('1.1.1.1').then((hops) => net.setIspRoute(hops));
-    else net.setIspRoute([], true);
-  }
+  if ('traces' in changed || 'rdns' in changed) retrace();
   if ('logos' in changed && sw.logos) net.retryLogos();
   if ('cookies' in changed && sw.cookies) rescanCookies();
   hud.lookups();
   hud.who();
+}
+// ROUTE TRACES or ADDRESS NAMES changed: off removes every route from the city (the ISP's and each
+// site's); on draws them again (finished traces come back from main's cache, with or without names)
+function retrace() {
+  if (!sw.traces) {
+    net.setIspRoute([], true);
+    for (const d of districts) net.removeRoute(d);
+    return;
+  }
+  window.deck.route('1.1.1.1').then((hops) => sw.traces && net.setIspRoute(hops));
+  for (const d of districts) traceDistrict(d);
+}
+function traceDistrict(d) {
+  window.deck.route(d.data.host).then((hops) => {
+    if (sw.traces && !d.disposed && hops.length) net.addRoute(d, hops);
+  });
 }
 // JACK IN: everything switched on starts now, not before
 async function startSystems() {
@@ -340,7 +353,7 @@ async function forgetStored() {
   hud.status('FORGETTING…', 'busy');
   const shapes = forgetImageAspects();
   const r = await window.deck.forget();
-  hud.status(`FORGOTTEN · ${r.summaries} cookie-jar summaries, CYBERDECK's cookies, cache and site storage, ${shapes} image shapes deleted · the city on screen stays until you close the app`);
+  hud.status(`FORGOTTEN · ${r.summaries} cookie-jar summaries, CYBERDECK's cookies, cache and site storage, ${shapes} image shapes deleted · its browsing profile folder goes completely when it next starts · the city on screen stays until you close the app`);
   hud.who();
 }
 
@@ -620,9 +633,9 @@ function routeRate() {
 const IMG_MAX_PIXELS = 40e6;
 const IMG_MAX_SIDE = 4096;
 let imageQueue = Promise.resolve();
-function loadImage(src, referer) {
+function loadImage(src) {
   const job = imageQueue.then(async () => {
-    const url = await window.deck.image(src, referer);
+    const url = await window.deck.image(src);
     if (!url) return null;
     const img = new Image();
     img.src = url;
@@ -1029,10 +1042,8 @@ async function jack(url, fromPoint, fromDistrict) {
   districts.push(d);
   if (fromDistrict || districts.length > 1) addTrail(d, fromPoint);
   visit(d);
-  // trace the real route to this site; drawn when tracert finishes
-  window.deck.route(data.host).then((hops) => {
-    if (!d.disposed && hops.length) net.addRoute(d, hops);
-  });
+  // trace the real route to this site; drawn when tracert finishes (if ROUTE TRACES is still on)
+  traceDistrict(d);
   glitchTarget = 0.9;
   setTimeout(() => (glitchTarget = 0), 450);
   hud.status(`ENTERING ${data.host}`, 'busy');

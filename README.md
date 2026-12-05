@@ -8,12 +8,12 @@ CYBERDECK draws your real network: your connections, the programs holding them, 
 
 ### The boot screen: nothing runs until you jack in
 
-Every launch opens on a boot screen with a **SYSTEMS CHECK**: one switch for each thing below that reads this PC or goes out to the internet, with what it does and who sees it. **Until you click JACK IN (or press Enter), nothing is read, run or sent**, not even the first page. Then only what's switched on starts. Your choices are remembered for the next launch.
+Every launch opens on a boot screen with a **SYSTEMS CHECK**: one switch for each thing below that reads this PC or goes out to the internet, with what it does and who sees it. **Until you click JACK IN (or press Enter), nothing is read, run or sent**, not even the first page. (The browser engine inside, Electron, does set up its usual files in the app's data folder when it opens, as any browser does.) Then only what's switched on starts. Your choices are remembered for the next launch.
 
 | Switch | Covers |
 |---|---|
 | CONNECTIONS ON THIS PC | `netstat`, `tasklist` and `Get-NetIPConfiguration`: every program's connections, program names, network settings, byte totals |
-| PROGRAM LOOKUPS | reading Windows' DNS Client log |
+| PROGRAM LOOKUPS | reading Windows' DNS Client log, and `tasklist` to name the programs that asked |
 | COOKIE JARS | reading Chrome, Edge and Brave's cookie jars |
 | ADDRESS NAMES | reverse DNS lookups sent to your DNS server |
 | ROUTE TRACES | `tracert` |
@@ -21,7 +21,7 @@ Every launch opens on a boot screen with a **SYSTEMS CHECK**: one switch for eac
 | LIVE ROUTING FEED (also B) | RIPE NCC's RIS Live |
 | NEW CERTIFICATES FEED (also N) | Let's Encrypt's Certificate Transparency log |
 
-**TOOLS → SWITCHES** on the gizmo brings the same screen back at any time. A switch turned off stops at once, and what it had found leaves the city. Everything is switched on until you change it. Pages you jack into are always real visits; that is the browser itself, not a switch.
+**TOOLS → SWITCHES** on the gizmo brings the same screen back at any time. A switch turned off stops at once: a command or download it had under way is stopped (a running `tracert` is ended, logo and certificate downloads are cancelled, a log read in progress is thrown away), and what it had found leaves the city: connections, lookups, cookie owners, every route, the names from reverse DNS. Company logos already downloaded stay; they are public icons. Everything is switched on until you change it. Pages you jack into are always real visits; that is the browser itself, not a switch.
 
 ### Admin rights
 
@@ -34,43 +34,46 @@ Every launch opens on a boot screen with a **SYSTEMS CHECK**: one switch for eac
 
 ### It does not scan your network
 
-CYBERDECK does **not** look for other devices on your local network, scan ports, capture or sniff packets (it installs no capture driver), or open any port for others to connect to. Everything it knows about your network comes from Windows' own tools reporting on **this PC's** settings and connections, listed next. The only packets it sends into the network itself are the route traces described under "What goes out".
+CYBERDECK does **not** look for other devices on your local network, scan ports, capture or sniff packets (it installs no capture driver), or open any port for others to connect to. Everything it knows about your network comes from Windows' own tools reporting on **this PC's** settings and connections, listed next. The only packets it sends into the network itself are the route traces described under "What goes out". One caveat: a page you jack into runs its own scripts, as in any browser, for up to 2 minutes, and a hostile page could try to reach addresses on your network the way any web page can. CYBERDECK's own image downloads refuse local and private addresses, so a page can't use the app itself to do that.
 
 ### What it reads on this PC
 
 | What | How, and how often |
 |---|---|
-| **Network settings**: adapter name, this PC's local IP address, router (gateway) and DNS server addresses, computer name, Windows version | `Get-NetIPConfiguration` (PowerShell), once at launch |
+| **Network settings**: adapter name, this PC's local IP address, router (gateway) and DNS server addresses, computer name, Windows version | `Get-NetIPConfiguration` (PowerShell), once after JACK IN, and again if CONNECTIONS is switched back on |
 | **Every program's live internet connections**: the remote address and port of each open TCP connection on this PC, for every program, with the program's process ID | `netstat -ano` every 5 seconds |
 | **Names of running programs**, to label those connections | `tasklist` every 30 seconds |
 | **The PC's total bytes sent and received** (all programs, from the network adapters' counters) | `netstat -e` every second |
-| **Every program's DNS lookups** (every domain name looked up on this PC, and which program asked), only if you turned the DNS Client log on (see above) | `wevtutil` every 5 seconds |
-| **Your browsers' cookie jars**: Chrome, Edge and Brave, every profile, plus CYBERDECK's own. For each cookie, only its domain, name and dates (created, last used, expires) are read; **cookie values are never read**, encrypted or not | 3 seconds after launch, and whenever you press K. Each jar is copied into the app's data folder (a running browser locks the original), read, and the copy deleted at once |
+| **Every program's DNS lookups** (every domain name looked up on this PC, and which program asked), only if you turned the DNS Client log on (see above) | `wevtutil` every 5 seconds. The first read takes the newest 3,000 lookups already in the log, so it can show lookups from before CYBERDECK started, even days old. After the switch has been off, reading resumes from the newest lookup, so nothing looked up while it was off is read |
+| **Your browsers' cookie jars**: Chrome, Edge and Brave (the default profile and each `Profile N`), plus CYBERDECK's own. For each cookie, only its domain, name and dates (created, last used, expires) are read; **your browsers' cookie values are never read**, encrypted or not. (For CYBERDECK's own profile, Electron's cookie list includes the values; they are ignored and never stored.) | At JACK IN, again when COOKIE JARS is switched back on, and whenever you press K. Each jar is copied into the app's data folder (a running browser locks the original), read, and the copy deleted at once |
 
-Those five Windows commands (`powershell`, `netstat`, `tasklist`, `wevtutil`, `tracert`) are the only programs CYBERDECK starts, and each runs only while its switch is on. **None of what it reads on this PC is sent anywhere.** It has no telemetry, no analytics, no account and no update check.
+Those five Windows commands (`powershell`, `netstat`, `tasklist`, `wevtutil`, `tracert`) are the only programs CYBERDECK starts. Each runs only while its switch is on; all of them only read, and none needs admin rights. Closing the app ends any still running. **None of what it reads on this PC is sent anywhere**, with one exception: with ADDRESS NAMES on, the remote addresses from `netstat` are looked up in reverse DNS (see the next table). It has no telemetry, no analytics, no account and no update check.
 
 ### What goes out to the internet
 
 | What | When | Who sees it |
 |---|---|---|
-| **Web pages** | The first page (Wikipedia's *Johnny Mnemonic* article) opens when you click JACK IN, and every page you jack into is a real visit in a hidden browser window | The site and everything it loads, as in any browser: your IP address, and cookies, which are kept in CYBERDECK's own profile, separate from your browsers' |
-| **Company logos** | The first time COMPANY LOGOS is on: the home page and icon of each of the 81 companies downtown, then cached | Those 81 sites |
-| **Route traces** | `tracert` to 1.1.1.1 when you jack in, and to every site you visit: up to 18 hops of ICMP packets | Every router along the way, and the site |
+| **Web pages** | The first page (Wikipedia's *Johnny Mnemonic* article) opens when you click JACK IN, and every page you jack into is a real visit in a hidden browser window | The site and everything it loads, as in any browser: your IP address, and cookies, which are kept in CYBERDECK's own profile, separate from your browsers'. The hidden window identifies itself as plain Chrome. CYBERDECK also downloads up to 16 of each page's images itself, to hang them in the city: public addresses only, with no referrer, so the image's server isn't told which page it was on |
+| **Company logos** | The first time COMPANY LOGOS is on: for each of the 81 companies downtown, a few requests (its home page, its icon files, up to three web-app manifest files), then cached. They identify as Chrome, and use a separate session kept only in memory, so none of CYBERDECK's or your browsers' cookies go with them | Those 81 sites, plus any host they redirect to or keep their icons on (such as a CDN) |
+| **Route traces** | `tracert` to 1.1.1.1 when you jack in, and to every site you visit: up to 18 hops of ICMP packets | Every router along the way, and the site. Turning ROUTE TRACES off ends a trace under way |
 | **Reverse DNS lookups**: the name of every remote address any program on this PC is connected to, every route-trace hop, your router and DNS servers | Whenever a new address appears, while ADDRESS NAMES is on. Off, connections are named from program lookups when that log is on, and otherwise shown as bare addresses with their network's owner | Your DNS server (your router, ISP or whoever you set), and the owner of each address block |
 | **Live routing feed** (RIPE NCC RIS Live, about 20–25 KB/s) | **On by default**; B turns it off (remembered) | RIPE NCC |
 | **New certificates feed** (Let's Encrypt's Certificate Transparency log, and Google's list of logs; about 12 KB/s) | **On by default**; N turns it off (remembered) | Let's Encrypt, Google |
 | **Searches** typed in the address bar | When you search | DuckDuckGo |
+| **Client certificates** (the ones Windows keeps for work, school or device sign-in) | Never: a server that asks for one gets none | Nobody |
+| **Installing** (`npm install`) | Once, when you set it up | The npm registry, and GitHub (Electron's own installer downloads its program from there) |
 
 ### What it keeps on disk
 
-All in the app's data folder, `%APPDATA%\cyberdeck`. **TOOLS → FORGET STORED DATA** (press it twice) deletes the cookie-jar summaries, CYBERDECK's own browsing profile and the image shapes you set; the city already on screen stays until you close the app. Deleting the folder removes everything, settings and logos included:
+All in the app's data folder, `%APPDATA%\cyberdeck`. **TOOLS → FORGET STORED DATA** (press it twice) deletes the cookie-jar summaries and the image shapes you set, and clears CYBERDECK's own browsing profile at once. Chromium keeps a few profile files open while it runs (its script cache and its list of servers among them), so the profile folder is deleted completely the next time CYBERDECK starts. The city already on screen stays until you close the app. Deleting the folder removes everything, settings and logos included:
 
 - `cookie-scan/`: the last summary read from each browser's cookie jar (which domains hold cookies, how many, and their dates). It amounts to an outline of where you have browsed, and it is kept until you delete it.
 - CYBERDECK's own browser profile (`Partitions/cyberdeck`): cookies, cache and site storage of the pages you jacked into.
-- `logos/`: the company icons.
+- `logos/`: the company icons, and an empty marker file for each company that has none.
 - Your settings (switches, feeds on or off, field of view) and the image shapes you set (kept per image address, so they say which pages you saw), in its local storage.
+- Electron's usual engine files (its cache, GPU cache and preferences).
 
-Nothing is written anywhere else, apart from screenshots in `shots/` when you use the debug `--shot` flag.
+Nothing is written anywhere else, apart from screenshots from the debug `--shot` flag (`shots/`, or wherever `--out` points). Older versions put the cookie-jar copies in your temp folder; CYBERDECK deletes any it finds there, along with its own leftovers, when it next reads the jars.
 
 ## Run
 
@@ -156,8 +159,8 @@ Mouse look (click the view to capture the mouse, Esc to free it) · WASD fly · 
 
 ## Debug flags
 
-- `npm run shot -- --url=<page> [--eval=<js>] [--after=ms] [--out=file.png]` loads a page, waits for the fly-in, optionally runs JS (`window.__deck` has `aim`, `act`, `jack`, `state`), saves a screenshot and quits.
-- `npx electron . --url=<page> --probe=<file.js>` loads a page in the hidden window, prints the value of the JS expression in the file, and quits.
+- `npm run shot -- --url=<page> [--eval=<js>] [--after=ms] [--out=file.png]` skips the boot screen (starting whatever the saved switches have on), loads a page, waits for the fly-in, optionally runs JS (`window.__deck` has `aim`, `act`, `jack`, `state`), saves a screenshot and quits.
+- `npx electron . --url=<page> --probe=<file.js>` loads a page in the hidden window straight away (no boot screen), prints the value of the JS expression in the file, and quits.
 - `--user-data=<folder>` (with any of the above, or alone) keeps everything the app stores in that folder instead of `%APPDATA%\cyberdeck`, so a test run can't touch your settings or stored data.
 
 ## Data sources

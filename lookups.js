@@ -22,14 +22,27 @@ let status = 'starting';
 let lastId = 0;
 let events = 0;
 let checked = 0;
+let gen = 0; // bumped whenever the switch is off: a read that was under way is thrown away
+let readOnce = false;
+let skipToNow = false; // back on after being off: start from the newest event, skipping the gap
+const MAX_IPS_PER_NAME = 64;
 const names = new Map(); // name -> { name, count, pids: Map(pid -> n), ips: Set, last }
 const pidNames = new Map(); // pid -> program name, kept after the program exits
 let tasklistAt = 0;
 const byIp = new Map(); // ip -> { name, t }: the latest name whose answer held it
 
+const running = new Set(); // commands under way, ended when the app quits
+function track(child) {
+  running.add(child);
+  child.on('exit', () => running.delete(child));
+  return child;
+}
+function stop() {
+  for (const c of running) c.kill();
+}
 function run(args) {
   return new Promise((resolve) => {
-    execFile('wevtutil', args, { windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (err, out, errOut) => resolve({ err, out: String(out || ''), errOut: String(errOut || '') }));
+    track(execFile('wevtutil', args, { windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (err, out, errOut) => resolve({ err, out: String(out || ''), errOut: String(errOut || '') })));
   });
 }
 
@@ -69,7 +82,7 @@ function take(e) {
   }
   n.last = Math.max(n.last, e.t);
   for (const m of e.results.matchAll(/(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7})(?=;|$)/gi)) {
-    n.ips.add(m[1]);
+    if (n.ips.size < MAX_IPS_PER_NAME) n.ips.add(m[1]);
     byIp.delete(m[1]); // re-added as the newest
     byIp.set(m[1], { name: e.name, t: e.t });
     if (byIp.size > MAX_IPS) byIp.delete(byIp.keys().next().value);
@@ -82,14 +95,26 @@ async function poll() {
     return report();
   }
   if (status === 'switched off') checked = 0; // switched back on: check the log at once
+  const g = gen;
   if (Date.now() - checked > 60000 || status !== 'on') {
     checked = Date.now();
     const gl = await run(['gl', LOG]);
+    if (g !== gen) return;
     status = /enabled:\s*true/i.test(gl.out) ? 'on' : gl.out ? 'off' : 'unreadable';
   }
   if (status !== 'on') return report();
+  if (skipToNow) {
+    // only the newest event's number: what was looked up while the switch was off is never read
+    const r = await run(['qe', LOG, '/q:*[System[(EventID=3006 or EventID=3008)]]', '/f:xml', '/rd:true', '/c:1']);
+    if (g !== gen) return;
+    lastId = parse(r.out)[0]?.rec || lastId;
+    skipToNow = false;
+    return report();
+  }
   const args = lastId ? ['qe', LOG, `/q:*[System[(EventID=3006 or EventID=3008) and EventRecordID>${lastId}]]`, '/f:xml'] : ['qe', LOG, '/q:*[System[(EventID=3006 or EventID=3008)]]', '/f:xml', '/rd:true', `/c:${FIRST}`];
   const r = await run(args);
+  if (g !== gen) return; // switched off while wevtutil ran
+  readOnce = true;
   if (r.err && !r.out) {
     status = /access/i.test(r.errOut) ? 'unreadable' : status;
     console.log('[lookups]', r.errOut.trim().slice(0, 200));
@@ -97,6 +122,7 @@ async function poll() {
   }
   for (const e of parse(r.out)) take(e);
   await namePids();
+  if (g !== gen) return;
   if (names.size > MAX_NAMES) {
     const old = [...names.values()].sort((a, b) => a.last - b.last).slice(0, names.size - MAX_NAMES);
     for (const n of old) names.delete(n.name);
@@ -109,7 +135,7 @@ async function namePids() {
   const missing = [...names.values()].some((n) => [...n.pids.keys()].some((p) => !pidNames.has(p)));
   if (!missing || Date.now() - tasklistAt < 5000) return;
   tasklistAt = Date.now();
-  const out = await new Promise((resolve) => execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true }, (_e, o) => resolve(String(o || ''))));
+  const out = await new Promise((resolve) => track(execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true }, (_e, o) => resolve(String(o || '')))));
   for (const line of out.split(/\r?\n/)) {
     const c = line.match(/"([^"]*)"/g);
     if (c && c.length > 1 && !pidNames.has(+c[1].slice(1, -1))) pidNames.set(+c[1].slice(1, -1), c[0].slice(1, -1).replace(/\.exe$/i, ''));
@@ -138,10 +164,14 @@ function nameFor(ip) {
   return byIp.get(String(ip).replace(/^::ffff:/i, ''))?.name || null;
 }
 
-// switched off: forget what was read (the next read starts from the newest events again)
+// switched off: forget what was read; when it's back on, reading resumes from the newest event,
+// so nothing looked up while it was off is read. (Only the very first read, after JACK IN, takes
+// the newest events already in the log.)
 function clear() {
+  gen++;
   names.clear();
   byIp.clear();
+  if (readOnce) skipToNow = true;
   lastId = 0;
   events = 0;
 }
@@ -154,4 +184,4 @@ function start({ onReport, procNameFor, enabled }) {
   loop();
 }
 
-module.exports = { start, nameFor, parse, clear };
+module.exports = { start, nameFor, parse, clear, stop };

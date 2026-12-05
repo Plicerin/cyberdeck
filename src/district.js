@@ -306,7 +306,7 @@ export function buildDistrict(data, origin, { loadImage }) {
     group.add(sprite);
     targets.push(sprite);
     anims.push((t) => (sprite.position.y = baseY + Math.sin(t * 0.8 + k) * 3));
-    loadImage(img.src, data.url).then((tex) => {
+    loadImage(img.src).then((tex) => {
       if (!tex || district.disposed) return tex && tex.dispose();
       sprite.material.map = tex;
       sprite.material.color.set(0xffffff);

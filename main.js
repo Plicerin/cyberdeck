@@ -20,6 +20,29 @@ const PARTITION = 'persist:cyberdeck';
 // summaries, its browsing profile, logos) in that folder instead of the usual one.
 if (arg('user-data')) app.setPath('userData', path.resolve(arg('user-data')));
 
+// FORGET STORED DATA clears CYBERDECK's browsing profile at once, but Chromium keeps a few files
+// that can't be cleared while the profile is open (its script cache, its list of servers). So
+// forgetting also leaves this marker, and the whole profile folder is deleted here at the next
+// start, before anything opens it.
+const FORGET_MARK = path.join(app.getPath('userData'), 'forget-profile');
+if (fs.existsSync(FORGET_MARK)) {
+  try {
+    fs.rmSync(path.join(app.getPath('userData'), 'Partitions', 'cyberdeck'), { recursive: true, force: true });
+    fs.rmSync(FORGET_MARK, { force: true });
+    console.log('[forget] browsing profile folder deleted');
+  } catch (e) {
+    console.log('[forget] profile folder not deleted:', e.message);
+  }
+}
+
+// A server that asks for a client certificate (the ones Windows keeps for work, school or device
+// sign-in) gets none. Electron would otherwise hand over the first one, without asking, both from
+// the hidden page window and from the app's own image and logo downloads.
+app.on('select-client-certificate', (e, _wc, _url, _list, cb) => {
+  e.preventDefault();
+  cb();
+});
+
 // Test runs: keep rendering even when the window is covered by other windows.
 if (SHOT) {
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -43,6 +66,9 @@ asn.load(path.join(__dirname, 'data', 'ip2asn-combined.tsv.gz')).then((ok) => {
 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// this PC, the home network, link-local, a VPN's carrier-grade range (100.64/10), private IPv6
+const isPrivate = (ip) =>
+  /^(10\.|127\.|0\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|::$|fe80:|f[cd][0-9a-f]{2}:)/i.test(ip);
 // keep a Map or Set to its newest `max` entries (both iterate oldest first)
 function trimTo(m, max) {
   let extra = m.size - max;
@@ -88,7 +114,11 @@ ipcMain.handle('deck:switches', (_e, s) => {
   if (was.cookies && !SW.cookies) cookies.clear();
   if (!SW.lookups) lookups.clear();
   if (!SW.rdns) rdnsCache.clear();
-  if (!SW.pc) homePromise = null;
+  if (!SW.pc) homeCfg = null;
+  if (was.pc && !SW.pc) stopCommands('netstat');
+  if (was.traces && !SW.traces) stopTraces(); // a tracert still running is stopped
+  if (was.logos && !SW.logos) stopLogos(); // logo downloads under way are dropped
+  if (!was.logos && SW.logos && logoStop.signal.aborted) logoStop = new AbortController();
   cookies.setEnabled(SW.cookies);
   switchesIn();
   return SW;
@@ -494,18 +524,57 @@ ipcMain.handle('net:jack', async (_e, url) => {
   }
 });
 
-ipcMain.handle('net:image', async (_e, src, referer) => {
-  // page images only: web addresses, never local files or other schemes
+// An image address the app may download itself: a public server, never this PC, the home network
+// or a VPN's private range. (A page could otherwise make the app send requests to the router or
+// other devices.) Checked for every request the app itself makes in the browsing session,
+// redirects included, by the filter set up at startup (see guardOwnRequests).
+const IMAGE_MAX = 6 * 1024 * 1024;
+const blockedIp = (ip) => {
+  ip = ip.replace(/^::ffff:/i, '');
+  return isPrivate(ip) || /^(22[4-9]|2[3-5]\d)\./.test(ip) || /^ff/i.test(ip); // + multicast, broadcast
+};
+async function publicAddress(u) {
+  if (!/^https?:$/.test(u.protocol)) return false;
+  const h = u.hostname.replace(/^\[|\]$/g, '');
+  if (/(^|\.)localhost$/i.test(h)) return false;
+  const ips = require('net').isIP(h) ? [h] : (await dns.lookup(h, { all: true, verbatim: true }).catch(() => [])).map((a) => a.address);
+  return ips.length > 0 && !ips.some(blockedIp);
+}
+function guardOwnRequests(ses) {
+  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => {
+    if (d.webContentsId) return cb({}); // a page's own request: the page decides, as in any browser
+    publicAddress(new URL(d.url)).then(
+      (ok) => (ok || console.log('[image] not a public address:', new URL(d.url).host), cb({ cancel: !ok })),
+      () => cb({ cancel: true })
+    );
+  });
+}
+ipcMain.handle('net:image', async (_e, src) => {
+  // page images only: web addresses, never local files or other schemes (no referrer is sent)
   if (typeof src !== 'string' || !/^https?:\/\//i.test(src)) return null;
-  if (typeof referer !== 'string' || !/^https?:\/\//i.test(referer)) referer = null;
+  // 15 s for the whole download, body included: a server that trickles or never ends is dropped
+  const signal = AbortSignal.timeout(15000);
   try {
-    const res = await session.fromPartition(PARTITION).fetch(src, referer ? { referrer: referer } : {});
+    const res = await session.fromPartition(PARTITION).fetch(src, { signal });
     if (!res.ok) return console.log('[image]', res.status, src), null;
     const type = (res.headers.get('content-type') || '').split(';')[0];
     if (!type.startsWith('image/')) return console.log('[image] not an image:', type, src), null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > 6 * 1024 * 1024) return null;
-    return `data:${type};base64,${buf.toString('base64')}`;
+    if (+res.headers.get('content-length') > IMAGE_MAX) return null;
+    // read it piece by piece, giving up as soon as it passes the cap
+    const parts = [];
+    let size = 0;
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > IMAGE_MAX) {
+        reader.cancel().catch(() => {});
+        return null;
+      }
+      parts.push(value);
+    }
+    return `data:${type};base64,${Buffer.concat(parts).toString('base64')}`;
   } catch (e) {
     console.log('[image] failed', src, e.message);
     return null;
@@ -518,6 +587,14 @@ ipcMain.handle('net:image', async (_e, src, referer) => {
 const LOGO_DIR = path.join(app.getPath('userData'), 'logos');
 const logoJobs = new Map();
 let logoSes = null;
+// COMPANY LOGOS off: every logo download under way is cancelled, and jobs still waiting are dropped
+let logoGen = 0;
+let logoStop = new AbortController();
+const logoSignal = (ms) => AbortSignal.any([AbortSignal.timeout(ms), logoStop.signal]);
+function stopLogos() {
+  logoGen++;
+  logoStop.abort(); // stays aborted (so a download loop that's mid-way can't start another) until on again
+}
 function logoSession() {
   if (!logoSes) {
     logoSes = session.fromPartition('cyberdeck-logos');
@@ -527,7 +604,7 @@ function logoSession() {
 }
 async function fetchImage(ses, url) {
   try {
-    const res = await ses.fetch(url, { signal: AbortSignal.timeout(10000) });
+    const res = await ses.fetch(url, { signal: logoSignal(10000) });
     if (!res.ok) return null;
     let type = (res.headers.get('content-type') || '').split(';')[0].trim();
     const buf = Buffer.from(await res.arrayBuffer());
@@ -546,7 +623,7 @@ async function fetchImage(ses, url) {
 async function logoFromCss(ses, ref) {
   try {
     const [url, cls] = ref.split('#');
-    const res = await ses.fetch(url, { signal: AbortSignal.timeout(12000) });
+    const res = await ses.fetch(url, { signal: logoSignal(12000) });
     const css = await res.text();
     const esc = cls.replace(/[^\w-]/g, '');
     const m = css.match(new RegExp(String.raw`\.` + esc + String.raw`\s*\{[^}]*?background-image:\s*url\((['"]?)(.*?)\1\)`));
@@ -565,7 +642,7 @@ async function logoFromCss(ses, ref) {
 // Icons listed in a web-app manifest (often the only large ones a site has).
 async function manifestIcons(ses, url) {
   try {
-    const res = await ses.fetch(url, { signal: AbortSignal.timeout(8000) });
+    const res = await ses.fetch(url, { signal: logoSignal(8000) });
     if (!res.ok) return [];
     const m = JSON.parse(await res.text());
     return (m.icons || [])
@@ -590,7 +667,7 @@ async function findLogo(site, hint) {
   const cands = [];
   const manifests = new Set();
   try {
-    const res = await ses.fetch(site, { signal: AbortSignal.timeout(12000) });
+    const res = await ses.fetch(site, { signal: logoSignal(12000) });
     const html = (await res.text()).slice(0, 400000);
     const base = res.url || site;
     for (const tag of html.match(/<link\b[^>]*>/gi) || []) {
@@ -649,6 +726,7 @@ ipcMain.handle('net:logo', (_e, id, site, hint) => {
     logoJobs.set(
       id,
       (async () => {
+        await switchesArrived; // nothing, not even the logo cache, before JACK IN
         fs.mkdirSync(LOGO_DIR, { recursive: true });
         const hit = fs.readdirSync(LOGO_DIR).find((f) => f.startsWith(id + '.'));
         if (hit) {
@@ -657,12 +735,12 @@ ipcMain.handle('net:logo', (_e, id, site, hint) => {
           const type = Object.keys(LOGO_EXT).find((k) => LOGO_EXT[k] === ext) || 'image/png';
           return `data:${type};base64,${fs.readFileSync(path.join(LOGO_DIR, hit)).toString('base64')}`;
         }
-        await switchesArrived;
-        if (!SW.logos) {
-          logoJobs.delete(id); // asked again if the switch is turned on
+        const gen = logoGen;
+        const img = await withLogoSlot(() => (SW.logos && gen === logoGen ? findLogo(site, hint) : null));
+        if (!SW.logos || gen !== logoGen) {
+          logoJobs.delete(id); // switched off (now or while waiting): asked again when it's back on
           return null;
         }
-        const img = await withLogoSlot(() => findLogo(site, hint));
         if (!img) {
           console.log('[logo] none for', id);
           fs.writeFileSync(path.join(LOGO_DIR, id + '.none'), '');
@@ -680,12 +758,21 @@ ipcMain.handle('deck:config', () => ({ startUrl: START_URL, shot: SHOT }));
 
 // ---------------------------------------------------------------- the real network
 // Everything here runs locally: OS network config, tracert, netstat, reverse DNS.
+// Every command still running is known, so a switch turned off (or quitting) can stop it.
+const children = new Set();
 const run = (cmd, args, timeout = 20000) =>
-  new Promise((res) =>
-    execFile(cmd, args, { timeout, windowsHide: true, maxBuffer: 8 << 20 }, (_err, stdout) => res(String(stdout || '')))
-  );
-const isPrivate = (ip) =>
-  /^(10\.|127\.|0\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|::$|fe80:|f[cd][0-9a-f]{2}:)/i.test(ip);
+  new Promise((res) => {
+    const child = execFile(cmd, args, { timeout, windowsHide: true, maxBuffer: 8 << 20 }, (_err, stdout) => {
+      children.delete(child);
+      res(String(stdout || ''));
+    });
+    child.cmd = cmd;
+    children.add(child);
+  });
+const stopCommands = (cmd) => {
+  for (const c of children) if (!cmd || c.cmd === cmd) c.kill();
+};
+app.on('will-quit', () => (stopCommands(), lookups.stop()));
 
 const rdnsCache = new Map();
 function rdns(ip) {
@@ -700,10 +787,12 @@ function rdns(ip) {
   return rdnsCache.get(ip);
 }
 
-let homePromise = null;
+// The PC's network settings are read once (again after CONNECTIONS is switched back on); the names
+// of the router and DNS servers are looked up on each ask, so ADDRESS NAMES off removes them.
+let homeCfg = null;
 function homeInfo() {
   if (!SW.pc) return Promise.resolve({}); // switched off: nothing read about this PC's network
-  homePromise ||= (async () => {
+  homeCfg ||= (async () => {
     const ps = await run('powershell.exe', [
       '-NoProfile',
       '-NonInteractive',
@@ -714,6 +803,11 @@ function homeInfo() {
     try {
       cfg = JSON.parse(ps.trim());
     } catch {}
+    return cfg;
+  })();
+  const cfgNow = homeCfg;
+  return cfgNow.then(async (cfg) => {
+    if (!SW.pc || homeCfg !== cfgNow) return {}; // switched off while PowerShell ran
     const dnsServers = [].concat(cfg.dns || []);
     return {
       hostname: os.hostname(),
@@ -724,22 +818,30 @@ function homeInfo() {
       gatewayName: await rdns(cfg.gw),
       dns: await Promise.all(dnsServers.map(async (ip) => ({ ip, name: await rdns(ip) }))),
     };
-  })();
-  return homePromise;
+  });
 }
 
+// Finished traces are kept (hop addresses and places; their names are looked up on each ask, so
+// ADDRESS NAMES off removes them). A trace still running when ROUTE TRACES goes off is stopped and
+// forgotten.
 const routeCache = new Map();
+const tracing = new Map(); // target -> its tracert, while still running
 // a host name or an IP address, nothing tracert could read as an option (a leading "-")
 const ROUTE_TARGET = /^(?:[a-z0-9](?:[a-z0-9-]{0,62}\.)*[a-z0-9-]{0,62}[a-z0-9]|[a-z0-9]|[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7})$/i;
+function stopTraces() {
+  stopCommands('tracert');
+  for (const t of tracing.keys()) routeCache.delete(t);
+  tracing.clear();
+}
 function route(target) {
   if (typeof target !== 'string' || target.length > 253 || !ROUTE_TARGET.test(target)) return Promise.resolve([]);
   if (!SW.traces) return Promise.resolve([]); // switched off: no tracert
   if (!routeCache.has(target)) {
     trimTo(routeCache, 300);
-    routeCache.set(
-      target,
-      (async () => {
+    const job = (async () => {
         const out = await run('tracert', ['-d', '-h', '18', '-w', '350', target], 90000);
+        if (tracing.get(target) === job) tracing.delete(target);
+        if (routeCache.get(target) !== job) return null; // stopped: ROUTE TRACES switched off
         const hops = [];
         for (const line of out.split(/\r?\n/)) {
           const m = line.match(/^\s*(\d+)\s+(.*)$/);
@@ -753,20 +855,20 @@ function route(target) {
             ms: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null,
           });
         }
-        await Promise.all(hops.map(async (h) => (h.name = await rdns(h.ip))));
         // where each public hop is (the first one is your provider, roughly where you are)
         for (const h of hops) if (h.ip && !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|127\.|169\.254\.|f[cd]|fe80)/i.test(h.ip)) h.geo = geo.lookup(h.ip);
         return hops;
-      })()
-    );
+    })();
+    tracing.set(target, job);
+    routeCache.set(target, job);
   }
-  return routeCache.get(target);
+  return routeCache.get(target).then((hops) => (hops ? Promise.all(hops.map(async (h) => ({ ...h, name: await rdns(h.ip) }))) : []));
 }
 
 // Forget what's stored: the cookie-jar summaries, and CYBERDECK's own browsing profile (cookies,
-// cache and site storage of every page jacked into). The page in the hidden window is unloaded
-// first. The city already built stays on screen until the app closes; logos (public company
-// icons) and settings are kept.
+// cache and site storage of every page jacked into), cleared now and its folder deleted at the next
+// start (see FORGET_MARK). The page in the hidden window is unloaded first. The city already built
+// stays on screen until the app closes; logos (public company icons) and settings are kept.
 ipcMain.handle('deck:forget', async () => {
   jackToken++; // a jack still loading is dropped
   clearTimeout(unloadTimer);
@@ -776,6 +878,9 @@ ipcMain.handle('deck:forget', async () => {
   await ses.clearCache();
   await ses.clearAuthCache();
   await ses.clearHostResolverCache();
+  await ses.clearCodeCaches({}).catch(() => {});
+  await ses.clearData().catch(() => {}); // site data Chromium keeps outside "storage" too
+  fs.writeFileSync(FORGET_MARK, ''); // and the whole folder goes at the next start
   const summaries = cookies.forget();
   rdnsCache.clear();
   routeCache.clear();
@@ -833,6 +938,7 @@ const ifTotal = { rx: 0, tx: 0 };
 async function pollThroughput() {
   if (!SW.pc) return;
   const out = await run('netstat', ['-e'], 5000);
+  if (!SW.pc) return; // switched off while netstat ran
   const line = out.split(/\r?\n/).find((l) => /^\s*Bytes\s/.test(l));
   if (!line) return;
   const [rx, tx] = line.trim().split(/\s+/).slice(-2).map(Number);
@@ -885,6 +991,7 @@ app.whenReady().then(() => {
   const ses = session.fromPartition(PARTITION);
   ses.setUserAgent(ses.getUserAgent().replace(/\s(cyberdeck|Electron)\/\S+/g, ''));
   ses.on('will-download', (e) => e.preventDefault());
+  guardOwnRequests(ses);
   // Pages load in a hidden window, so nobody could see or answer a permission prompt: deny every
   // one (camera, microphone, location, notifications, MIDI, clipboard, USB/serial/HID devices…),
   // and answer "denied" when a page only checks, which also hides device names from it. Electron

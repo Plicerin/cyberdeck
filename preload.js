@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('deck', {
   config: () => ipcRenderer.invoke('deck:config'),
   jack: (url) => ipcRenderer.invoke('net:jack', url),
-  image: (src, referer) => ipcRenderer.invoke('net:image', src, referer),
+  image: (src) => ipcRenderer.invoke('net:image', src),
   logo: (id, site, hint) => ipcRenderer.invoke('net:logo', id, site, hint),
   home: () => ipcRenderer.invoke('net:home'),
   route: (target) => ipcRenderer.invoke('net:route', target),

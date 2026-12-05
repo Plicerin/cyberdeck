@@ -117,8 +117,10 @@ function toCert(e) {
   return { t: e.t, names: names.slice(0, 8), count: names.length, ips, ip: ipList[0] || null, net, ca: (o ? o[1] : cn ? cn[1] : 'unknown').replace(/\\,/g, ','), pre: e.pre };
 }
 
+// switched off: whatever is downloading stops (the controller stays aborted until it's back on)
+let stop = new AbortController();
 async function get(url) {
-  const r = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(20000) });
+  const r = await fetch(url, { headers: HEADERS, signal: AbortSignal.any([AbortSignal.timeout(20000), stop.signal]) });
   if (!r.ok) throw new Error(`${r.status} ${url}`);
   const len = +r.headers.get('content-length') || 0;
   const body = Buffer.from(await r.arrayBuffer());
@@ -158,7 +160,8 @@ async function poll() {
     lastSize = size;
     lastSizeAt = now;
     const tile = Math.floor(size / 256) - 1; // the newest complete tile
-    if (tile > lastTile && enabled) {
+    if (!enabled) return void (polling = false);
+    if (tile > lastTile) {
       lastTile = tile;
       const certs = parseTile(await get(log.url + 'tile/data/' + tilePath(tile)))
         .map(toCert)
@@ -173,6 +176,7 @@ async function poll() {
     fails = 0;
     status = 'live';
   } catch (e) {
+    if (!enabled) return void (polling = false); // stopped by the switch, not a failure
     console.log('[ct]', e.message);
     fails++;
     status = 'retrying';
@@ -225,9 +229,11 @@ function tick() {
 function setEnabled(on) {
   enabled = on;
   if (on) {
+    if (stop.signal.aborted) stop = new AbortController();
     if (status === 'off') status = 'connecting';
     lastPoll = 0;
   } else {
+    stop.abort();
     status = 'off';
     queue.length = 0;
     log = null; // look the shard up again next time

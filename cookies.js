@@ -161,6 +161,7 @@ async function scanOwn() {
 }
 
 async function scan() {
+  prepare();
   sources = scanBrowsers();
   try {
     sources.push(await scanOwn());
@@ -200,11 +201,17 @@ function start({ session, dataDir, onReport, siteNow }) {
   send = onReport;
   currentSite = siteNow;
   cacheDir = path.join(dataDir, 'cookie-scan');
-  fs.mkdirSync(cacheDir, { recursive: true });
   tmpDir = path.join(cacheDir, 'tmp');
+  watch();
+}
+
+// its folders, and tidying up old jar copies: only once a scan is run (after JACK IN, switch on)
+let prepared = false;
+function prepare() {
+  if (prepared) return;
+  prepared = true;
   fs.mkdirSync(tmpDir, { recursive: true });
   sweepJarCopies();
-  watch();
 }
 
 function setEnabled(on) {
