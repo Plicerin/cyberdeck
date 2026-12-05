@@ -16,6 +16,9 @@ const arg = (name) => {
 const SHOT = process.argv.includes('--shot');
 const START_URL = arg('url') || 'https://en.wikipedia.org/wiki/Johnny_Mnemonic_(film)';
 const PARTITION = 'persist:cyberdeck';
+// Test runs: `--user-data=<folder>` keeps everything the app stores (settings, switches, cookie-jar
+// summaries, its browsing profile, logos) in that folder instead of the usual one.
+if (arg('user-data')) app.setPath('userData', path.resolve(arg('user-data')));
 
 // Test runs: keep rendering even when the window is covered by other windows.
 if (SHOT) {
@@ -60,7 +63,36 @@ ipcMain.on('certs:enable', (_e, on) => ct.setEnabled(!!on));
 const cookies = require('./cookies');
 const geo = require('./geo'); // IP → city (DB-IP Lite), loaded on first use
 const lookups = require('./lookups'); // every program's DNS lookups (Windows DNS Client log)
-ipcMain.handle('cookies:scan', () => cookies.scan());
+ipcMain.handle('cookies:scan', async () => {
+  await switchesArrived;
+  if (!SW.cookies) return [{ key: 'COOKIE JARS', status: 'switched off on the boot screen', cookies: 0 }];
+  return cookies.scan();
+});
+
+// ---------------------------------------------------------------- switches
+// What CYBERDECK may read on this PC and send out, chosen on the boot screen. Nothing here starts
+// until the renderer sends them (when you click JACK IN), and each one is checked again every
+// time it runs, so turning one off mid-session stops it at once.
+const SW = { pc: false, lookups: false, cookies: false, rdns: false, traces: false, logos: false };
+let switchesIn;
+const switchesArrived = new Promise((r) => (switchesIn = r));
+ipcMain.handle('deck:switches', (_e, s) => {
+  if (!s || typeof s !== 'object') return SW;
+  const was = { ...SW };
+  for (const k of Object.keys(SW)) SW[k] = s[k] === true;
+  // what was switched off is dropped from the city too
+  if (was.pc && !SW.pc && win && !win.isDestroyed()) {
+    win.webContents.send('net:connections', []);
+    ifPrev = null;
+  }
+  if (was.cookies && !SW.cookies) cookies.clear();
+  if (!SW.lookups) lookups.clear();
+  if (!SW.rdns) rdnsCache.clear();
+  if (!SW.pc) homePromise = null;
+  cookies.setEnabled(SW.cookies);
+  switchesIn();
+  return SW;
+});
 
 // ---------------------------------------------------------------- extraction
 // Runs inside the loaded page. Must be self-contained.
@@ -625,6 +657,11 @@ ipcMain.handle('net:logo', (_e, id, site, hint) => {
           const type = Object.keys(LOGO_EXT).find((k) => LOGO_EXT[k] === ext) || 'image/png';
           return `data:${type};base64,${fs.readFileSync(path.join(LOGO_DIR, hit)).toString('base64')}`;
         }
+        await switchesArrived;
+        if (!SW.logos) {
+          logoJobs.delete(id); // asked again if the switch is turned on
+          return null;
+        }
         const img = await withLogoSlot(() => findLogo(site, hint));
         if (!img) {
           console.log('[logo] none for', id);
@@ -652,7 +689,7 @@ const isPrivate = (ip) =>
 
 const rdnsCache = new Map();
 function rdns(ip) {
-  if (!ip) return Promise.resolve(null);
+  if (!ip || !SW.rdns) return Promise.resolve(null); // switched off: no reverse lookups go to your DNS server
   if (!rdnsCache.has(ip)) {
     trimTo(rdnsCache, 5000);
     rdnsCache.set(
@@ -665,6 +702,7 @@ function rdns(ip) {
 
 let homePromise = null;
 function homeInfo() {
+  if (!SW.pc) return Promise.resolve({}); // switched off: nothing read about this PC's network
   homePromise ||= (async () => {
     const ps = await run('powershell.exe', [
       '-NoProfile',
@@ -695,6 +733,7 @@ const routeCache = new Map();
 const ROUTE_TARGET = /^(?:[a-z0-9](?:[a-z0-9-]{0,62}\.)*[a-z0-9-]{0,62}[a-z0-9]|[a-z0-9]|[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7})$/i;
 function route(target) {
   if (typeof target !== 'string' || target.length > 253 || !ROUTE_TARGET.test(target)) return Promise.resolve([]);
+  if (!SW.traces) return Promise.resolve([]); // switched off: no tracert
   if (!routeCache.has(target)) {
     trimTo(routeCache, 300);
     routeCache.set(
@@ -724,13 +763,33 @@ function route(target) {
   return routeCache.get(target);
 }
 
-ipcMain.handle('net:home', () => homeInfo());
-ipcMain.handle('net:route', (_e, target) => route(target));
+// Forget what's stored: the cookie-jar summaries, and CYBERDECK's own browsing profile (cookies,
+// cache and site storage of every page jacked into). The page in the hidden window is unloaded
+// first. The city already built stays on screen until the app closes; logos (public company
+// icons) and settings are kept.
+ipcMain.handle('deck:forget', async () => {
+  jackToken++; // a jack still loading is dropped
+  clearTimeout(unloadTimer);
+  if (probe && !probe.isDestroyed()) await probeGo(probe.webContents, 'about:blank').catch(() => {});
+  const ses = session.fromPartition(PARTITION);
+  await ses.clearStorageData();
+  await ses.clearCache();
+  await ses.clearAuthCache();
+  await ses.clearHostResolverCache();
+  const summaries = cookies.forget();
+  rdnsCache.clear();
+  routeCache.clear();
+  console.log('[forget] stored data deleted');
+  return { summaries };
+});
+ipcMain.handle('net:home', async () => (await switchesArrived, homeInfo()));
+ipcMain.handle('net:route', async (_e, target) => (await switchesArrived, route(target)));
 
 // Live TCP connections of the whole machine, grouped by remote address.
 let procNames = new Map();
 let procStamp = 0;
 async function pollConnections() {
+  if (!SW.pc) return;
   if (Date.now() - procStamp > 30000) {
     procStamp = Date.now();
     const tl = await run('tasklist', ['/fo', 'csv', '/nh'], 15000);
@@ -742,6 +801,7 @@ async function pollConnections() {
     if (m.size) procNames = m;
   }
   const out = await run('netstat', ['-ano'], 15000);
+  if (!SW.pc) return; // switched off while netstat ran
   const byIp = new Map();
   for (const line of out.split(/\r?\n/)) {
     const c = line.trim().split(/\s+/);
@@ -764,13 +824,14 @@ async function pollConnections() {
       return { ...e, procs: [...e.procs], name: looked || (await rdns(e.ip)), looked: !!looked, geo: geo.lookup(e.ip) };
     })
   );
-  if (win && !win.isDestroyed()) win.webContents.send('net:connections', list);
+  if (SW.pc && win && !win.isDestroyed()) win.webContents.send('net:connections', list);
 }
 // Whole-PC throughput from the adapters' byte counters (`netstat -e`, no admin needed).
 // Windows doesn't split this per connection or per program without admin rights.
 let ifPrev = null;
 const ifTotal = { rx: 0, tx: 0 };
 async function pollThroughput() {
+  if (!SW.pc) return;
   const out = await run('netstat', ['-e'], 5000);
   const line = out.split(/\r?\n/).find((l) => /^\s*Bytes\s/.test(l));
   if (!line) return;
@@ -913,8 +974,9 @@ app.whenReady().then(() => {
     reqBatch = [];
   }, 150);
 
-  win.webContents.once('did-finish-load', () => {
-    setTimeout(() => cookies.scan().catch((e) => console.log('[cookies]', e.message)), 3000);
+  win.webContents.once('did-finish-load', async () => {
+    await switchesArrived; // the boot screen's JACK IN
+    if (SW.cookies) cookies.scan().catch((e) => console.log('[cookies]', e.message));
     const loop = () => pollConnections().finally(() => setTimeout(loop, 5000));
     loop();
     const tput = () => pollThroughput().finally(() => setTimeout(tput, 1000));
@@ -922,6 +984,7 @@ app.whenReady().then(() => {
     lookups.start({
       onReport: (r) => win && !win.isDestroyed() && win.webContents.send('net:lookups', r),
       procNameFor: (pid) => procNames.get(pid) || null,
+      enabled: () => SW.lookups,
     });
   });
 });

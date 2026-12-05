@@ -73,6 +73,8 @@
     <div class="frame">
       <div class="logo">CYBERDECK</div>
       <div class="tag">the live web, as a city of data</div>
+      <div class="cols">
+      <div class="col-legend">
       <ul class="legend">
         <li><b class="c-core"></b>tower: the site, one floor per heading</li>
         <li><b class="c-data"></b>orbiting blocks: its paragraphs</li>
@@ -84,7 +86,14 @@
         <li><b class="c-pkt"></b>packets: real requests and live connections, flowing through your router and ISP</li>
       </ul>
       <div class="keys">WASD fly · mouse look · click to jack in or grab · Enter or the top bar to go anywhere · Backspace back · H help</div>
-      <div class="go">[ CLICK TO JACK IN ]</div>
+      </div>
+      <div class="col-switches">
+        <div class="sw-head">SYSTEMS CHECK <span>· what this deck reads on your PC and sends out · click to switch</span></div>
+        <div id="switches"></div>
+        <p class="sw-note">Nothing above runs until you jack in. Every page you jack into is a real visit by a hidden browser; the first is <b id="boot-first"></b>. Nothing read on this PC is sent anywhere. Change these any time from TOOLS on the gizmo; the README has the details.</p>
+      </div>
+      </div>
+      <button type="button" class="go" id="boot-go">[ CLICK TO JACK IN ]</button>
     </div>
   </div>
 

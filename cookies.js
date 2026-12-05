@@ -54,6 +54,7 @@ let ses = null;
 let sources = []; // { key, browser, profile, status, at, cookies, domains, pixels }
 const seen = new Map(); // live: cookie domain → Set(site it was set on)
 let currentSite = () => null;
+let enabled = false; // the boot screen's COOKIE JARS switch
 
 // one jar's rows → { cookies, domains: { d: [n, ids, oldest, last] }, pixels: { name: [sites] } }
 function summarise(rows) {
@@ -182,7 +183,7 @@ function report() {
 let liveTimer = null;
 function watch() {
   ses.cookies.on('changed', (_e, cookie, cause, removed) => {
-    if (removed) return;
+    if (removed || !enabled) return;
     const site = currentSite();
     const d = reg(cookie.domain);
     if (!site || !d || reg(site) === d) return;
@@ -206,4 +207,30 @@ function start({ session, dataDir, onReport, siteNow }) {
   watch();
 }
 
-module.exports = { start, scan, summarise, reg };
+function setEnabled(on) {
+  enabled = !!on;
+}
+
+// switched off: drop what was read from the jars from the city (the summaries on disk stay)
+function clear() {
+  sources = [];
+  seen.clear();
+  report();
+}
+
+// forget: delete the summaries kept on disk too; returns how many were deleted
+function forget() {
+  let n = 0;
+  try {
+    for (const f of fs.readdirSync(cacheDir)) {
+      if (!f.endsWith('.json')) continue;
+      fs.rmSync(path.join(cacheDir, f), { force: true });
+      n++;
+    }
+  } catch {}
+  sweepJarCopies();
+  clear();
+  return n;
+}
+
+module.exports = { start, scan, summarise, reg, setEnabled, clear, forget };

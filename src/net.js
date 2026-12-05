@@ -734,7 +734,21 @@ export class Net {
     this.buildLogo(node, S);
     this.buildTicker(node);
   }
+  // logos switched on mid-session: ask again for the ones that came back empty
+  retryLogos() {
+    for (const node of this.corps.values()) {
+      if (node.hasLogo || !node.logoSize) continue;
+      for (const m of [...node.logo.children]) {
+        node.logo.remove(m);
+        m.geometry.dispose();
+        m.material.map?.dispose();
+        m.material.dispose();
+      }
+      this.buildLogo(node, node.logoSize);
+    }
+  }
   async buildLogo(node, S) {
+    node.logoSize = S;
     let img = null;
     const url = this.loadLogo && (await this.loadLogo(node.corp.id, node.corp.site, node.corp.logo).catch(() => null));
     if (url) {
@@ -2324,6 +2338,15 @@ export class Net {
   setHome(h) {
     this.homeInfo = h;
     const H = this.home;
+    if (!h.hostname) {
+      // CONNECTIONS ON THIS PC is switched off on the boot screen
+      const off = ["Switched off on the boot screen: nothing is read about this PC's network"];
+      H.computer.lines = H.router.lines = H.dns.lines = off;
+      this.setHomeLabel('computer', 'THIS COMPUTER');
+      this.setHomeLabel('router', 'ROUTER');
+      this.setHomeLabel('dns', 'DNS');
+      return;
+    }
     H.computer.lines = [`Host name: ${h.hostname}`, `LAN address: ${h.ip || '?'}`, `Interface: ${h.iface || '?'}`, `OS: ${h.os}`];
     this.setHomeLabel('computer', `THIS COMPUTER · ${h.hostname} · ${h.ip || ''}`);
     H.router.lines = [`Default gateway: ${h.gateway || '?'}`, h.gatewayName ? `Name: ${h.gatewayName}` : 'No reverse-DNS name'];
@@ -2332,7 +2355,12 @@ export class Net {
     H.dns.lines = d.length ? d.map((x) => `${x.ip}${x.name ? '  (' + x.name + ')' : ''}`) : ['No DNS server reported'];
     this.setHomeLabel('dns', `DNS · ${d.map((x) => x.name || x.ip).join(', ') || '?'}`);
   }
-  setIspRoute(hops) {
+  setIspRoute(hops, off = false) {
+    if (off) {
+      this.ispName = 'ISP';
+      this.home.isp.lines = ['Route traces are switched off on the boot screen: no tracert is run'];
+      return;
+    }
     const pub = hops.filter((x) => x.ip && !isPrivateIp(x.ip));
     const first = pub[0];
     const named = pub.slice(0, 4).find((x) => x.name);

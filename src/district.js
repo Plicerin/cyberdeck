@@ -26,6 +26,15 @@ const aspectOverrides = (() => {
   }
 })();
 export const imageAspect = (src) => aspectOverrides[src] || 0;
+// forget: the shapes are kept per image address, so they say which pages you visited
+export function forgetImageAspects() {
+  const n = Object.keys(aspectOverrides).length;
+  for (const k of Object.keys(aspectOverrides)) delete aspectOverrides[k];
+  try {
+    localStorage.removeItem(ASPECT_KEY);
+  } catch {}
+  return n;
+}
 export function setImageAspect(src, aspect) {
   if (aspect) aspectOverrides[src] = Math.min(6, Math.max(1 / 6, aspect));
   else delete aspectOverrides[src];

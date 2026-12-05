@@ -18,5 +18,7 @@ contextBridge.exposeInMainWorld('deck', {
   onCookies: (cb) => ipcRenderer.on('net:cookies', (_e, r) => cb(r)),
   scanCookies: () => ipcRenderer.invoke('cookies:scan'),
   ready: (info) => ipcRenderer.send('deck:ready', info),
+  switches: (s) => ipcRenderer.invoke('deck:switches', s),
+  forget: () => ipcRenderer.invoke('deck:forget'),
   fullscreen: () => ipcRenderer.send('win:fullscreen'),
 });

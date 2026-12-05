@@ -4,7 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { buildDistrict, UP, imageAspect, setImageAspect } from './district.js';
+import { buildDistrict, UP, imageAspect, setImageAspect, forgetImageAspects } from './district.js';
 import { fragmentPanel } from './text.js';
 import { Net, HOME, fmtBytes, fmtRate } from './net.js';
 import { createGizmo } from './gizmo.js';
@@ -147,8 +147,7 @@ function toggleStreets() {
 }
 // B turns the live routing feed (RIPE RIS Live BGP updates) on or off; remembered between runs
 const ROUTES_KEY = 'cyberdeck.routes';
-let routesOn = localStorage.getItem(ROUTES_KEY) !== 'off';
-window.deck.routes(routesOn);
+let routesOn = localStorage.getItem(ROUTES_KEY) !== 'off'; // connected on JACK IN (startSystems)
 window.deck.onRoutes((r) => {
   for (const a of net.onRoutes(r)) {
     hud.status(`ROUTE ALERT · ${a.name}: ${a.prefixes} prefixes withdrawn by 3+ peers in a minute (usual ~${a.base})`, 'error');
@@ -224,8 +223,7 @@ function toggleSecurity() {
   hud.status(`SECURITY ${on ? 'ON' : 'OFF'} · walls show how each connection was encrypted, cracks show unencrypted, blocked and failed requests · L toggles`);
 }
 const CERTS_KEY = 'cyberdeck.certs';
-let certsOn = localStorage.getItem(CERTS_KEY) !== 'off';
-window.deck.certs(certsOn);
+let certsOn = localStorage.getItem(CERTS_KEY) !== 'off'; // connected on JACK IN (startSystems)
 window.deck.onCerts((r) => net.onCerts(r));
 function toggleCerts() {
   certsOn = !certsOn;
@@ -233,8 +231,118 @@ function toggleCerts() {
   localStorage.setItem(CERTS_KEY, certsOn ? 'on' : 'off');
   hud.status(certsOn ? "NEW CERTIFICATES ON · a sample of Let's Encrypt's Certificate Transparency log (~12 KB/s) · N toggles" : 'NEW CERTIFICATES OFF · log reads stopped · N toggles');
 }
-window.deck.home().then((h) => net.setHome(h));
-window.deck.route('1.1.1.1').then((hops) => net.setIspRoute(hops));
+
+// ------------------------------------------------------------------ switches
+// What CYBERDECK may read on this PC and send out. They're shown on the boot screen at every
+// launch and nothing starts until JACK IN; TOOLS on the gizmo brings them back. The two live feeds
+// keep their own keys (B, N); the rest are remembered here. Main checks them too (deck:switches).
+const SWITCH_KEY = 'cyberdeck.switches';
+const SWITCHES = [
+  { id: 'pc', name: 'CONNECTIONS ON THIS PC', where: 'THIS PC', what: "Every program's live internet connections and the programs' names, this PC's network settings and its total bytes in and out (netstat, tasklist, Get-NetIPConfiguration)." },
+  { id: 'lookups', name: 'PROGRAM LOOKUPS', where: 'THIS PC', what: "The domain names every program looks up, from Windows' DNS Client log. Windows keeps that log off until you turn it on with an admin command (see the README)." },
+  { id: 'cookies', name: 'COOKIE JARS', where: 'THIS PC', what: 'Which companies hold cookies on you in Chrome, Edge and Brave: each cookie\'s domain, name and dates, never its value.' },
+  { id: 'rdns', name: 'ADDRESS NAMES', where: 'GOES OUT', what: 'Asks your DNS server for the name of every address your programs connect to. Your DNS server sees that list.' },
+  { id: 'traces', name: 'ROUTE TRACES', where: 'GOES OUT', what: 'A tracert to 1.1.1.1 and to each site you visit. Every router on the way sees the packets.' },
+  { id: 'logos', name: 'COMPANY LOGOS', where: 'GOES OUT', what: "Fetches each of the 81 downtown companies' icon from its own site, once, then keeps it." },
+  { id: 'routes', name: 'LIVE ROUTING FEED', where: 'GOES OUT', key: 'B', what: "The internet's routing changes as they happen, from RIPE NCC's RIS Live (about 25 KB/s)." },
+  { id: 'certs', name: 'NEW CERTIFICATES FEED', where: 'GOES OUT', key: 'N', what: "New TLS certificates from Let's Encrypt's public Certificate Transparency log, found through Google's list of logs (about 12 KB/s)." },
+];
+const sw = (() => {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(SWITCH_KEY)) || {};
+  } catch {}
+  const o = {};
+  for (const { id } of SWITCHES) if (id !== 'routes' && id !== 'certs') o[id] = saved[id] !== false;
+  return o;
+})();
+const swOn = (id) => (id === 'routes' ? routesOn : id === 'certs' ? certsOn : sw[id]);
+let systemsStarted = false;
+function flipSwitch(id) {
+  if (id === 'routes') return systemsStarted ? toggleRoutes() : ((routesOn = !routesOn), localStorage.setItem(ROUTES_KEY, routesOn ? 'on' : 'off'));
+  if (id === 'certs') return systemsStarted ? toggleCerts() : ((certsOn = !certsOn), localStorage.setItem(CERTS_KEY, certsOn ? 'on' : 'off'));
+  sw[id] = !sw[id];
+  localStorage.setItem(SWITCH_KEY, JSON.stringify(sw));
+  if (systemsStarted) applySwitches({ [id]: sw[id] });
+}
+// tell main, then fetch what a switch that just came on makes available
+async function applySwitches(changed) {
+  await window.deck.switches(sw);
+  if ('pc' in changed) {
+    if (!sw.pc) net.pc = null;
+    window.deck.home().then((h) => net.setHome(h));
+  }
+  if ('traces' in changed) {
+    if (sw.traces) window.deck.route('1.1.1.1').then((hops) => net.setIspRoute(hops));
+    else net.setIspRoute([], true);
+  }
+  if ('logos' in changed && sw.logos) net.retryLogos();
+  if ('cookies' in changed && sw.cookies) rescanCookies();
+  hud.lookups();
+  hud.who();
+}
+// JACK IN: everything switched on starts now, not before
+async function startSystems() {
+  systemsStarted = true;
+  await window.deck.switches(sw);
+  window.deck.routes(routesOn);
+  window.deck.certs(certsOn);
+  window.deck.home().then((h) => net.setHome(h));
+  if (sw.traces) window.deck.route('1.1.1.1').then((hops) => net.setIspRoute(hops));
+  else net.setIspRoute([], true);
+}
+function renderSwitches() {
+  const box = $('switches');
+  box.replaceChildren(
+    ...SWITCHES.map((d) => {
+      const row = mk('button', 'sw-row');
+      row.type = 'button';
+      const on = swOn(d.id);
+      row.classList.toggle('on', !!on);
+      row.classList.toggle('out', d.where === 'GOES OUT');
+      const top = mk('div', 'sw-top');
+      top.append(mk('b', 'sw-state', on ? 'ON' : 'OFF'), mk('span', 'sw-name', d.name), mk('em', 'sw-where', d.where + (d.key ? ` · ${d.key}` : '')));
+      row.append(top, mk('div', 'sw-what', d.what));
+      row.addEventListener('click', (e) => {
+        e.stopPropagation();
+        flipSwitch(d.id);
+        renderSwitches();
+        box.children[SWITCHES.indexOf(d)]?.focus();
+      });
+      return row;
+    })
+  );
+}
+const bootShown = () => !$('boot').hidden;
+let bootDone = null; // what the boot screen's button does (jack in, or close it mid-session)
+function showSwitches() {
+  $('boot').classList.add('settings');
+  $('boot-go').textContent = '[ DONE ]';
+  renderSwitches();
+  $('boot').hidden = false;
+  if (locked()) document.exitPointerLock();
+  bootDone = () => {
+    $('boot').hidden = true;
+    hud.status('SWITCHES SAVED · TOOLS on the gizmo brings them back');
+  };
+}
+$('boot-go').addEventListener('click', () => bootDone && bootDone());
+
+// Forget what's stored: press twice. Deletes the cookie-jar summaries, CYBERDECK's own browsing
+// profile and the image shapes you set (kept per image address); the city on screen stays.
+let forgetArmed = 0;
+async function forgetStored() {
+  if (Date.now() - forgetArmed > 4000) {
+    forgetArmed = Date.now();
+    return hud.status("FORGET STORED DATA? · cookie-jar summaries, CYBERDECK's browsing profile, image shapes · press again to confirm", 'error');
+  }
+  forgetArmed = 0;
+  hud.status('FORGETTING…', 'busy');
+  const shapes = forgetImageAspects();
+  const r = await window.deck.forget();
+  hud.status(`FORGOTTEN · ${r.summaries} cookie-jar summaries, CYBERDECK's cookies, cache and site storage, ${shapes} image shapes deleted · the city on screen stays until you close the app`);
+  hud.who();
+}
 
 // ------------------------------------------------------------------ the gizmo
 // A solid pyramid in the lower-left corner, the deck's toolkit. Four faces: FEEDS (the live data
@@ -336,6 +444,8 @@ const G_PANELS = {
       gRow('OVERVIEW OF THIS SITE', 'F', () => current && flyTo(current.vantage(dirTo(current.origin)), current.focus, 1.4)),
       gRow('RELEASE GRABBED PANELS', 'R', () => releaseAllFragments()),
       gRow('RESCAN COOKIE JARS', 'K', () => rescanCookies()),
+      gRow('SWITCHES · WHAT IT READS AND SENDS', '', () => showSwitches()),
+      gRow('FORGET STORED DATA (PRESS TWICE)', '', () => forgetStored()),
       gRow('FIELD OF VIEW NARROWER', '-', () => setFov(hfov - 5)),
       gRow('FIELD OF VIEW WIDER', '=', () => setFov(hfov + 5)),
       gRow('FULL SCREEN', 'F11', () => window.deck.fullscreen()),
@@ -451,7 +561,7 @@ const hud = {
       ['THIS SITE', current ? net.secLabel(current) : '…'],
       ['MEDIAN RTT', g.rtt != null ? `${g.rtt < 10 ? g.rtt.toFixed(1) : Math.round(g.rtt)} ms` : '…'],
       ['FARTHEST', g.far != null ? `${g.far.toLocaleString()} km` : '…'],
-      ['PROGRAMS', net.lookups.status === 'on' ? net.lookups.byProc.size : net.lookups.status === 'off' ? 'log off' : '…'],
+      ['PROGRAMS', net.lookups.status === 'on' ? net.lookups.byProc.size : net.lookups.status === 'off' ? 'log off' : net.lookups.status === 'switched off' ? 'off' : '…'],
       ['LOOKUPS', net.lookups.status === 'on' ? net.lookups.events : '…'],
     ]
       .map(([k, v]) => `<div class="${((k === 'TRACKERS' || k === 'ROUTE ALERTS' || k === 'UNENCRYPTED') && v) || (k === 'THIS SITE' && /UNENC|REJECT|WEAK|HTTP/.test(v)) ? 'ice' : ''}"><span>${k}</span><b>${v}</b></div>`)
@@ -461,8 +571,8 @@ const hud = {
   lookups() {
     const L = net.lookups;
     const el = $('lookups');
-    if (L.status === 'off' || L.status === 'unreadable') {
-      el.innerHTML = `<span>PROGRAM LOOKUPS</span><div><i>${L.status === 'off' ? 'DNS Client log is off · see README (one admin command)' : 'DNS Client log unreadable'}</i></div>`;
+    if (L.status === 'off' || L.status === 'unreadable' || L.status === 'switched off') {
+      el.innerHTML = `<span>PROGRAM LOOKUPS</span><div><i>${L.status === 'off' ? 'DNS Client log is off · see README (one admin command)' : L.status === 'switched off' ? 'switched off on the boot screen' : 'DNS Client log unreadable'}</i></div>`;
       return;
     }
     const list = [...L.byProc.values()].sort((a, b) => b.lookups - a.lookups).slice(0, 5);
@@ -545,6 +655,20 @@ const locked = () => document.pointerLockElement === canvas;
 const typing = () => document.activeElement === $('addr-in');
 
 addEventListener('keydown', (e) => {
+  if (bootShown()) {
+    // the boot screen: Enter jacks in (or closes it mid-session), Esc closes it mid-session,
+    // Space toggles the focused switch; nothing reaches the city behind it
+    if (e.code === 'Enter' || e.code === 'NumpadEnter' || (e.code === 'Escape' && $('boot').classList.contains('settings'))) {
+      e.preventDefault();
+      bootDone && bootDone();
+    } else if (e.code === 'ArrowDown' || e.code === 'ArrowUp') {
+      e.preventDefault();
+      const rows = [...$('switches').children];
+      const i = rows.indexOf(document.activeElement);
+      rows[(i + (e.code === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length]?.focus();
+    }
+    return;
+  }
   if (typing()) {
     if (e.code === 'Escape') closeAddress();
     return;
@@ -1029,21 +1153,32 @@ function frame() {
 (async () => {
   const cfg = await window.deck.config();
   requestAnimationFrame(frame);
-  hud.status(`ESTABLISHING LINK » ${cfg.startUrl}`, 'busy');
-  // Start loading the first site while the boot screen is up.
-  prefetch = { url: cfg.startUrl, p: window.deck.jack(cfg.startUrl) };
+  // Nothing is read or sent until JACK IN: the boot screen lists what will start, with a switch
+  // for each, and the first page only begins loading when you jack in.
+  $('boot-first').textContent = cfg.startUrl;
+  renderSwitches();
   const begin = async () => {
+    bootDone = null;
     $('boot').hidden = true;
+    $('boot').classList.remove('settings');
+    await startSystems();
+    hud.status(`ESTABLISHING LINK » ${cfg.startUrl}`, 'busy');
     if (!cfg.shot) canvas.requestPointerLock();
     const d = await jack(cfg.startUrl, new THREE.Vector3(), null);
     window.deck.ready({ url: d?.data.url });
   };
   if (cfg.shot) begin();
-  else $('boot').addEventListener('click', begin, { once: true });
+  else bootDone = begin;
 })();
 
 // debug hooks (used by shot mode)
 window.__deck = {
+  switches: (o) => {
+    for (const [k, v] of Object.entries(o || {})) if (swOn(k) !== v) flipSwitch(k);
+    renderSwitches();
+    return { ...sw, routes: routesOn, certs: certsOn };
+  },
+  forget: () => ((forgetArmed = Date.now()), forgetStored()),
   get state() {
     return {
       districts: districts.map((d) => ({ url: d.data.url, counts: d.counts })),

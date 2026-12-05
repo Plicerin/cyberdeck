@@ -17,6 +17,7 @@ const MAX_IPS = 20000; // addresses remembered for naming connections, newest ke
 
 let send = null;
 let procName = () => null;
+let allowed = () => true; // the boot screen's PROGRAM LOOKUPS switch
 let status = 'starting';
 let lastId = 0;
 let events = 0;
@@ -76,6 +77,11 @@ function take(e) {
 }
 
 async function poll() {
+  if (!allowed()) {
+    status = 'switched off';
+    return report();
+  }
+  if (status === 'switched off') checked = 0; // switched back on: check the log at once
   if (Date.now() - checked > 60000 || status !== 'on') {
     checked = Date.now();
     const gl = await run(['gl', LOG]);
@@ -132,11 +138,20 @@ function nameFor(ip) {
   return byIp.get(String(ip).replace(/^::ffff:/i, ''))?.name || null;
 }
 
-function start({ onReport, procNameFor }) {
+// switched off: forget what was read (the next read starts from the newest events again)
+function clear() {
+  names.clear();
+  byIp.clear();
+  lastId = 0;
+  events = 0;
+}
+
+function start({ onReport, procNameFor, enabled }) {
   send = onReport;
   procName = procNameFor;
+  if (enabled) allowed = enabled;
   const loop = () => poll().catch((e) => console.log('[lookups]', e.message)).finally(() => setTimeout(loop, POLL));
   loop();
 }
 
-module.exports = { start, nameFor, parse };
+module.exports = { start, nameFor, parse, clear };

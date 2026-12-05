@@ -2,12 +2,85 @@
 
 A desktop browser that turns the live web into a 3D data city you fly through, in the spirit of the cyberspace scenes in *Johnny Mnemonic* (1995).
 
+## What CYBERDECK does on your computer (read this first)
+
+CYBERDECK draws your real network: your connections, the programs holding them, the companies with cookies on you. To do that it reads a lot from this PC and sends some things out. This section lists all of it.
+
+### The boot screen: nothing runs until you jack in
+
+Every launch opens on a boot screen with a **SYSTEMS CHECK**: one switch for each thing below that reads this PC or goes out to the internet, with what it does and who sees it. **Until you click JACK IN (or press Enter), nothing is read, run or sent**, not even the first page. Then only what's switched on starts. Your choices are remembered for the next launch.
+
+| Switch | Covers |
+|---|---|
+| CONNECTIONS ON THIS PC | `netstat`, `tasklist` and `Get-NetIPConfiguration`: every program's connections, program names, network settings, byte totals |
+| PROGRAM LOOKUPS | reading Windows' DNS Client log |
+| COOKIE JARS | reading Chrome, Edge and Brave's cookie jars |
+| ADDRESS NAMES | reverse DNS lookups sent to your DNS server |
+| ROUTE TRACES | `tracert` |
+| COMPANY LOGOS | fetching the 81 companies' icons |
+| LIVE ROUTING FEED (also B) | RIPE NCC's RIS Live |
+| NEW CERTIFICATES FEED (also N) | Let's Encrypt's Certificate Transparency log |
+
+**TOOLS → SWITCHES** on the gizmo brings the same screen back at any time. A switch turned off stops at once, and what it had found leaves the city. Everything is switched on until you change it. Pages you jack into are always real visits; that is the browser itself, not a switch.
+
+### Admin rights
+
+- **CYBERDECK never asks for admin rights.** It runs as your normal user account: no UAC prompt, no installer, no service, no driver, nothing that runs when the app is closed.
+- **One optional feature needs one admin command, which you run yourself.** Program lookups (see below) read Windows' DNS Client log, which is off by default. CYBERDECK never turns it on and never runs anything as admin. If you choose to turn it on, know what that changes in Windows:
+  - Windows starts keeping a record, on disk, of every domain name **every program and every account** on this PC looks up (a rolling 16 MB file in `C:\Windows\System32\Winevt\Logs\`).
+  - **Any signed-in user of this PC can read that record**, including other people's lookups if the PC is shared. CYBERDECK will show other accounts' lookups too.
+  - It **stays on after you close CYBERDECK**, until you turn it off: `wevtutil sl Microsoft-Windows-DNS-Client/Operational /e:false` (admin PowerShell). `wevtutil gl Microsoft-Windows-DNS-Client/Operational` shows whether it is on (`enabled: true`).
+- Without admin rights Windows doesn't say how many bytes each program or connection uses, so CYBERDECK shows the whole PC's totals instead and doesn't ask for more.
+
+### It does not scan your network
+
+CYBERDECK does **not** look for other devices on your local network, scan ports, capture or sniff packets (it installs no capture driver), or open any port for others to connect to. Everything it knows about your network comes from Windows' own tools reporting on **this PC's** settings and connections, listed next. The only packets it sends into the network itself are the route traces described under "What goes out".
+
+### What it reads on this PC
+
+| What | How, and how often |
+|---|---|
+| **Network settings**: adapter name, this PC's local IP address, router (gateway) and DNS server addresses, computer name, Windows version | `Get-NetIPConfiguration` (PowerShell), once at launch |
+| **Every program's live internet connections**: the remote address and port of each open TCP connection on this PC, for every program, with the program's process ID | `netstat -ano` every 5 seconds |
+| **Names of running programs**, to label those connections | `tasklist` every 30 seconds |
+| **The PC's total bytes sent and received** (all programs, from the network adapters' counters) | `netstat -e` every second |
+| **Every program's DNS lookups** (every domain name looked up on this PC, and which program asked), only if you turned the DNS Client log on (see above) | `wevtutil` every 5 seconds |
+| **Your browsers' cookie jars**: Chrome, Edge and Brave, every profile, plus CYBERDECK's own. For each cookie, only its domain, name and dates (created, last used, expires) are read; **cookie values are never read**, encrypted or not | 3 seconds after launch, and whenever you press K. Each jar is copied into the app's data folder (a running browser locks the original), read, and the copy deleted at once |
+
+Those five Windows commands (`powershell`, `netstat`, `tasklist`, `wevtutil`, `tracert`) are the only programs CYBERDECK starts, and each runs only while its switch is on. **None of what it reads on this PC is sent anywhere.** It has no telemetry, no analytics, no account and no update check.
+
+### What goes out to the internet
+
+| What | When | Who sees it |
+|---|---|---|
+| **Web pages** | The first page (Wikipedia's *Johnny Mnemonic* article) opens when you click JACK IN, and every page you jack into is a real visit in a hidden browser window | The site and everything it loads, as in any browser: your IP address, and cookies, which are kept in CYBERDECK's own profile, separate from your browsers' |
+| **Company logos** | The first time COMPANY LOGOS is on: the home page and icon of each of the 81 companies downtown, then cached | Those 81 sites |
+| **Route traces** | `tracert` to 1.1.1.1 when you jack in, and to every site you visit: up to 18 hops of ICMP packets | Every router along the way, and the site |
+| **Reverse DNS lookups**: the name of every remote address any program on this PC is connected to, every route-trace hop, your router and DNS servers | Whenever a new address appears, while ADDRESS NAMES is on. Off, connections are named from program lookups when that log is on, and otherwise shown as bare addresses with their network's owner | Your DNS server (your router, ISP or whoever you set), and the owner of each address block |
+| **Live routing feed** (RIPE NCC RIS Live, about 20–25 KB/s) | **On by default**; B turns it off (remembered) | RIPE NCC |
+| **New certificates feed** (Let's Encrypt's Certificate Transparency log, and Google's list of logs; about 12 KB/s) | **On by default**; N turns it off (remembered) | Let's Encrypt, Google |
+| **Searches** typed in the address bar | When you search | DuckDuckGo |
+
+### What it keeps on disk
+
+All in the app's data folder, `%APPDATA%\cyberdeck`. **TOOLS → FORGET STORED DATA** (press it twice) deletes the cookie-jar summaries, CYBERDECK's own browsing profile and the image shapes you set; the city already on screen stays until you close the app. Deleting the folder removes everything, settings and logos included:
+
+- `cookie-scan/`: the last summary read from each browser's cookie jar (which domains hold cookies, how many, and their dates). It amounts to an outline of where you have browsed, and it is kept until you delete it.
+- CYBERDECK's own browser profile (`Partitions/cyberdeck`): cookies, cache and site storage of the pages you jacked into.
+- `logos/`: the company icons.
+- Your settings (switches, feeds on or off, field of view) and the image shapes you set (kept per image address, so they say which pages you saw), in its local storage.
+
+Nothing is written anywhere else, apart from screenshots in `shots/` when you use the debug `--shot` flag.
+
 ## Run
 
 ```
 npm install
+node tools/geo.mjs
 npm start
 ```
+
+`node tools/geo.mjs` builds the server-location index from the DB-IP table in `data/geo/`, once, on this PC (the index is too big to keep in git).
 
 ## The gizmo
 
@@ -18,7 +91,7 @@ A solid metal pyramid floats in the lower-left corner: the deck's toolkit. Each 
 | **FEEDS** (a mast sending out rings) | Turns the live data feeds on and off: live routing, new certificates, street traffic, cables and exchanges, security walls, speed and distance, program lookups |
 | **LOG** (a framed stack of lines) | The newest requests the browser made, coloured like the request log wall, with totals; and the wall itself on or off (it starts hidden) |
 | **SCAN** (rings and a sweep) | The live readouts (counts, traffic, alerts, who knows you, program lookups). The top-right corner stays empty by default so the view is clear; a switch here shows them there too |
-| **TOOLS** (a cog around a hex key) | Jack in, back, overview, release grabbed panels, rescan the cookie jars, field of view, full screen, controls |
+| **TOOLS** (a cog around a hex key) | Jack in, back, overview, release grabbed panels, rescan the cookie jars, the boot screen's switches (what it reads and sends), forget stored data (press twice), field of view, full screen, controls |
 
 Z and X turn it a face at a time (or drag it, or scroll over it); Tab, or a click on the face toward you, opens and closes that face's panel, and frees the mouse so the panel can be clicked. Click the floating capstone to close it.
 
@@ -56,7 +129,7 @@ The world is a city on a street grid, built from the real network your machine i
 | **New certificates** (lilac flares and seeds of light) | Every publicly trusted TLS certificate is recorded in public Certificate Transparency logs the moment it is issued. CYBERDECK reads Let's Encrypt's Sycamore log, which takes certificates from every authority (Let's Encrypt, Google, ZeroSSL, SSL.com, Amazon, Microsoft, GoDaddy, …), in the shard where ordinary certificates issued today land. It grows by about 250 certificates a second; the HUD's NEW CERTS/S shows that rate, and the city draws a sample of about 1 in 12: every 12 s the newest second or so of the log is fetched and spread over the next 12 s. A certificate lands where its names belong: a lilac flare off the roof of the tower whose company owns the names, a flare off a top site's skyline building (its hover line shows the latest one), or, for everything else, a new seed of light in the outskirts that flashes and fades over six minutes, the same spot each time for the same domain, with a newborn's name floating up every few seconds. A certificate for bare IP addresses lands on the network that owns the address. A certificate is a new site, a new subdomain or, most often, a renewal; the logs cannot tell which. Tower panels show how many were drawn in the last minute and the latest names with their issuers. Uses about 12 KB/s while on; N turns it off |
 | **Undersea cables** (glowing map beneath the floor) | The world's undersea cables, about 700 of them, as a map seen through the city's glass floor: longitude 0 lies under downtown and north is ahead as you look from the home block (the Americas to the west, Asia to the east). Light runs along the cables, with more on the longer ones; planned cables are dimmer, and the 18 longest are named. Cables that a tower's company owns or co-owns (Google, Meta, AT&T, Verizon, Microsoft, Amazon) are drawn in its colour, with conduits from the tower's foot down to each one, and are listed in its panel with length, year and number of owners. Built by `node tools/infra.mjs` into `src/infra.json` |
 | **Live request log** (a wall of data beside home) | Every request the browser makes, one line each as it finishes, on a wall floating beside the home block that turns to face you: time, kind (document, script, image…), status, size on the wire, how long it took, host and path, owner (a tower's company or a Tracker Radar owner) and flags (tracker, unencrypted, failed or blocked, cancelled). Trackers run red, failures grey, unencrypted requests orange, cached ones dim, and new lines flash as they arrive. Taken from Chromium's own record of each request in the page window. O shows or hides it |
-| **Program lookups** (coloured threads from this PC) | Every domain name a program on this PC asks Windows to resolve, and which program asked, from Windows' DNS Client event log. Each name goes to its building (a tower, a ranked site, or a suburb building for the 70 busiest names), with a thread in the program's colour from this PC to it and a pulse along it for each new lookup. Live connections are named after the lookup that answered with their address, so Battle.net, Agent and other background programs reach their own buildings, not just bare addresses. Panels list who looked each building up; the HUD lists the five busiest programs. The log is off by default: turn it on once in an **admin** PowerShell with `wevtutil sl Microsoft-Windows-DNS-Client/Operational /e:true /ms:16777216` (Windows then keeps a rolling 16 MB record of lookups on disk) and off again with `/e:false`. CYBERDECK only reads it, as a normal user, and its own lookups are left out. P shows or hides the threads |
+| **Program lookups** (coloured threads from this PC) | Every domain name a program on this PC asks Windows to resolve, and which program asked, from Windows' DNS Client event log. Each name goes to its building (a tower, a ranked site, or a suburb building for the 70 busiest names), with a thread in the program's colour from this PC to it and a pulse along it for each new lookup. Live connections are named after the lookup that answered with their address, so Battle.net, Agent and other background programs reach their own buildings, not just bare addresses. Panels list who looked each building up; the HUD lists the five busiest programs. The log is off by default. Read [Admin rights](#admin-rights) before turning it on: Windows then records every account's lookups, any signed-in user can read them, and it stays on until you turn it off. To turn it on, run once in an **admin** PowerShell with `wevtutil sl Microsoft-Windows-DNS-Client/Operational /e:true /ms:16777216` (Windows then keeps a rolling 16 MB record of lookups on disk) and off again with `/e:false`. CYBERDECK only reads it, as a normal user, and its own lookups are left out. P shows or hides the threads |
 | **Speed and distance** (pins on the world map, lines down from buildings) | Chromium's timing of every response (DNS lookup, connection handshake, time to first byte) and its server's city (from the DB-IP city table, looked up on this PC) pin each host to its place on the world map under the floor, with a line down from its building and an arc across the map from you (your provider's first public hop, from the route trace). Lines, pins and packets run green for a quick round trip to red at 300 ms and beyond, and slow buildings dim. Light in fibre covers about 200 km per millisecond, so a server that answered faster than a round trip to its listed city allows is a nearby copy (an edge or anycast address) and is pinned beside you instead. Every program's live connections (Chrome, games, background apps; read every few seconds) are pinned too, in violet at their listed city with the programs holding them, and a line down from their building: Windows doesn't time other programs' connections, so these have no round-trip colour or edge check, and a shared edge address sits wherever the table lists it. Panels give each host's city, distance, round trip and timings, and each live connection's place and programs; the HUD shows the median round trip and the farthest server. Built by `node tools/geo.mjs` into `data/geo/`. G shows or hides it |
 | **Security** (walls and cracks around buildings) | Every building the browser connected to gets a wall, coloured by the worst encrypted connection seen there (Chromium's own record of each response's TLS details): pale and doubled for TLS 1.3 with a post-quantum key exchange, cyan for TLS 1.3, blue for TLS 1.2, flickering orange for an old protocol or cipher or a certificate within 14 days of expiring, broken red for a certificate the browser rejected. Cracks run up the walls where responses came back unencrypted (red), the browser blocked a request (magenta) or a request failed (grey). Panels list each host's protocol, cipher, key exchange and certificate (issuer, dates, Certificate Transparency); the HUD counts unencrypted and failed requests and shows the current site's connection. L shows or hides it |
 | **Who knows you** (crimson tags clinging to buildings) | The cookie jars of this PC's Chrome, Edge and Brave (every profile) and of CYBERDECK itself, read locally and never sent anywhere; only each cookie's domain, name and dates are read, never its value. Every company holding identifier cookies on you (persistent for 30+ days) gets tags on its building, more for more: crimson for trackers, pale pink for a site's own. Tracking code a site runs for a company (Google Analytics, Meta Pixel, Microsoft Clarity, TikTok Pixel, …) counts for that company; point at its building for threads to the sites that code sits on. Panels list the company's identifiers, its domains and when the oldest was set; the HUD lists the top five. A running browser locks its jar, so close it and press K to read it; the last read of each jar is kept in the app's data folder (`cookie-scan/`), delete that folder to forget them |
@@ -69,7 +142,7 @@ The world is a city on a street grid, built from the real network your machine i
 | **Amber hop chain** into each district | A `tracert` to that site, one node per hop (click for the full route) |
 
 Click the home nodes for details: the computer node lists which programs hold live connections.
-All of this is gathered locally; nothing is sent to an outside service.
+None of what CYBERDECK reads on this PC is sent to an outside service. What does go out (pages, logos, route traces, reverse DNS lookups, the two live feeds) is listed under [What CYBERDECK does on your computer](#what-cyberdeck-does-on-your-computer-read-this-first).
 
 ## Moving around
 
@@ -85,6 +158,7 @@ Mouse look (click the view to capture the mouse, Esc to free it) · WASD fly · 
 
 - `npm run shot -- --url=<page> [--eval=<js>] [--after=ms] [--out=file.png]` loads a page, waits for the fly-in, optionally runs JS (`window.__deck` has `aim`, `act`, `jack`, `state`), saves a screenshot and quits.
 - `npx electron . --url=<page> --probe=<file.js>` loads a page in the hidden window, prints the value of the JS expression in the file, and quits.
+- `--user-data=<folder>` (with any of the above, or alone) keeps everything the app stores in that folder instead of `%APPDATA%\cyberdeck`, so a test run can't touch your settings or stored data.
 
 ## Data sources
 
