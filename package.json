@@ -1,0 +1,19 @@
+{
+  "name": "cyberdeck",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A browser that turns the live web into a navigable 3D data city.",
+  "main": "main.js",
+  "scripts": {
+    "build": "esbuild src/renderer.js --bundle --format=esm --outfile=dist/renderer.js --sourcemap",
+    "start": "npm run build && electron .",
+    "shot": "npm run build && electron . --shot"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "esbuild": "^0.28.2"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  }
+}

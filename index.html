@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>CYBERDECK</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <canvas id="gizmo" title="the deck's toolkit: Z · X or drag to turn it, Tab or click the front face to open it"></canvas>
+  <div id="gizmo-panel" hidden></div>
+  <div id="hud">
+    <div id="tl">
+      <div class="brand">CYBERDECK <span>// data-city browser</span></div>
+      <div id="site-title"></div>
+    </div>
+    <div id="omni" title="Go anywhere: type a URL or search (Enter or /)"><span>JACK IN »</span><b id="omni-url">connecting…</b></div>
+    <div id="statbox"><div id="stats"></div><div id="netstats"></div><div id="alerts"></div><div id="who"></div><div id="lookups"></div></div>
+    <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+    <div id="target"><div class="kind"></div><div class="text"></div><div class="url"></div></div>
+    <div id="status"></div>
+    <form id="addr" hidden autocomplete="off">
+      <label for="addr-in">JACK IN »</label>
+      <input id="addr-in" spellcheck="false" placeholder="url or search terms" />
+      <small>Enter to go · Esc to cancel · or pick a landmark:</small>
+      <div id="chips">
+        <button type="button" data-url="https://www.google.com">Google</button>
+        <button type="button" data-url="https://www.youtube.com">YouTube</button>
+        <button type="button" data-url="https://www.amazon.com">Amazon</button>
+        <button type="button" data-url="https://www.reddit.com">Reddit</button>
+        <button type="button" data-url="https://news.ycombinator.com">Hacker News</button>
+        <button type="button" data-url="https://github.com">GitHub</button>
+        <button type="button" data-url="https://www.bbc.com/news">BBC News</button>
+        <button type="button" data-url="https://www.wikipedia.org">Wikipedia</button>
+      </div>
+    </form>
+    <div id="help" hidden>
+      <h3>CONTROLS</h3>
+      <dl>
+        <dt>Mouse</dt><dd>look (click the view to capture it, Esc to free it)</dd>
+        <dt>W A S D</dt><dd>fly</dd>
+        <dt>E / Space · Q / C</dt><dd>rise · sink</dd>
+        <dt>Shift</dt><dd>boost</dd>
+        <dt>Click</dt><dd>link → jack in · data / sector / image → grab it · panel → release it</dd>
+        <dt>Enter or /</dt><dd>address bar (URL or search), or click the bar at the top</dd>
+        <dt>Click a giant structure</dt><dd>jack into that company's site</dd>
+        <dt>Click your home nodes / route hops</dt><dd>details on your computer, router, DNS, ISP and the traced route</dd>
+        <dt>Backspace</dt><dd>fly back to the previous site</dd>
+        <dt>F</dt><dd>return to the overview of this site</dd>
+        <dt>R</dt><dd>release all grabbed panels</dd>
+        <dt>[ · ] · \</dt><dd>while pointing at an image: narrower · wider · back to its real shape (Shift for big steps; remembered)</dd>
+        <dt>- · = · 0</dt><dd>field of view: narrower · wider · default (remembered)</dd>
+        <dt>T</dt><dd>street traffic (public interconnects) on / off (remembered)</dd>
+        <dt>B</dt><dd>live routing (BGP updates from RIPE RIS Live) on / off (remembered)</dd>
+        <dt>N</dt><dd>new certificates (Certificate Transparency) on / off (remembered)</dd>
+        <dt>I</dt><dd>physical infrastructure (undersea cables, internet exchanges) on / off (remembered)</dd>
+        <dt>Z · X · Tab</dt><dd>the gizmo (lower left): turn it to a face (FEEDS, LOG, SCAN, TOOLS) · open or close that face's panel. Drag or scroll over it to turn it, click the face toward you to open it</dd>
+        <dt>O</dt><dd>live request log: a wall beside home listing every request as it finishes, on / off (hidden until you turn it on; remembered)</dd>
+        <dt>P</dt><dd>program lookups: threads from this PC to what each program looked up (DNS Client log) on / off (remembered)</dd>
+        <dt>G</dt><dd>speed and distance: servers pinned to their cities on the map below, coloured by round trip, on / off (remembered)</dd>
+        <dt>L</dt><dd>security walls (how each connection was encrypted) and cracks (unencrypted, blocked, failed) on / off (remembered)</dd>
+        <dt>K</dt><dd>scan the browsers' cookie jars again (who knows you)</dd>
+        <dt>F11</dt><dd>fullscreen</dd>
+        <dt>H</dt><dd>hide this</dd>
+      </dl>
+    </div>
+  </div>
+
+  <div id="boot">
+    <div class="frame">
+      <div class="logo">CYBERDECK</div>
+      <div class="tag">the live web, as a city of data</div>
+      <ul class="legend">
+        <li><b class="c-core"></b>tower: the site, one floor per heading</li>
+        <li><b class="c-data"></b>orbiting blocks: its paragraphs</li>
+        <li><b class="c-link"></b>buildings: links within the site</li>
+        <li><b class="c-up"></b>pylons: links to other sites, one per domain</li>
+        <li><b class="c-ice"></b>red lattice (ICE): third-party hosts the page contacted</li>
+        <li><b class="c-home"></b>home: your computer, DNS, router and ISP, from your real network</li>
+        <li><b class="c-mega"></b>downtown: corporations as skyscrapers, taller the bigger the company; everyone else your PC talks to lives in the suburbs</li>
+        <li><b class="c-pkt"></b>packets: real requests and live connections, flowing through your router and ISP</li>
+      </ul>
+      <div class="keys">WASD fly · mouse look · click to jack in or grab · Enter or the top bar to go anywhere · Backspace back · H help</div>
+      <div class="go">[ CLICK TO JACK IN ]</div>
+    </div>
+  </div>
+
+  <script type="module" src="dist/renderer.js"></script>
+</body>
+</html>
