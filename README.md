@@ -181,3 +181,7 @@ Mouse look (click the view to capture the mouse, Esc to free it) · WASD fly · 
 - **Internet exchanges**: CAIDA IXPs dataset, 2026-11 (`data/ixps/`: ixs, ix-asns, facilities, ix-facilities), https://catalog.caida.org/dataset/ixps, derived from PeeringDB, Hurricane Electric and Packet Clearing House, used under the [CAIDA Acceptable Use Agreement](https://www.caida.org/about/legal/aua/public_aua/).
 - **Undersea cables**: TeleGeography Submarine Cable Map (https://www.submarinecablemap.com), routes, landing points and per-cable details (`data/cables/`). Historically published under CC BY-NC-SA 3.0 (non-commercial, attribution); the current terms could not be confirmed.
 - **Interconnects**: The CAIDA AS Relationships Dataset, 2026-11-01 (serial-2), https://www.caida.org/catalog/datasets/as-relationships/ (`data/20261101.as-rel2.txt.bz2`), used under the [CAIDA Acceptable Use Agreement](https://www.caida.org/about/legal/aua/public_aua/).
+
+## License
+
+CYBERDECK's own code is released under the [MIT License](LICENSE). The MIT License doesn't cover the third-party material bundled with it, which stays under its own terms as listed under Data sources above: the datasets in `data/` and the files built from them (`src/skyline.json` is CC BY-NC-SA 4.0, like the Tracker Radar map it comes from; `src/infra.json` and `src/interconnects.json` come from TeleGeography and CAIDA data), and the company logos in `assets/logos/`, which are their companies' trademarks.
