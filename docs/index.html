@@ -140,7 +140,7 @@
   .fine { margin-top: 16px; font-size: 12px; color: var(--muted); }
 
   /* ---------- sections ---------- */
-  section { padding: 110px 0 30px; }
+  section { padding: 110px 0 30px; scroll-margin-top: 56px; }
   .eyebrow { font-size: 12px; letter-spacing: 0.35em; color: var(--mag); margin: 0 0 12px; }
   h2 {
     margin: 0 0 26px;
@@ -171,6 +171,8 @@
   .shot::after { bottom: -6px; right: -6px; border-left: 0; border-top: 0; }
   figcaption { margin-top: 12px; font-size: 12px; color: var(--muted); letter-spacing: 0.04em; }
   .wide { margin-top: 44px; }
+  .shot video { display: block; width: 100%; height: auto; background: #000; }
+  #watch { padding-top: 40px; }
 
   /* the quote block about the film */
   .memory {
@@ -269,6 +271,7 @@
 <header class="bar">
   <a class="brand" href="#top">CYBERDECK <span>// data-city browser</span></a>
   <nav>
+    <a href="#watch">WATCH</a>
     <a href="#inspiration">INSPIRATION</a>
     <a href="#city">THE CITY</a>
     <a href="#built">HOW IT'S BUILT</a>
@@ -294,6 +297,15 @@
   </div>
 
   <!-- ===================================================== -->
+  <section id="watch" class="wrap reveal">
+    <p class="eyebrow">00 · WATCH IT FLY</p>
+    <h2>Thirty seconds in the city</h2>
+    <figure>
+      <div class="shot"><video id="fly" src="img/flythrough.mp4" poster="img/flythrough-poster.jpg" width="1920" height="1080" controls muted loop playsinline preload="none" aria-label="A flight through CYBERDECK: orbiting the Wikipedia page's tower, gliding between corporate skyscrapers topped with their logos, then rising over the skyline and the undersea cable map"></video></div>
+      <figcaption>RECORDED STRAIGHT FROM THE APP, ON A SCRIPTED CAMERA PATH: jacked into Wikipedia's "Cyberspace" article, then a flight past the corporate towers of downtown and up over the 20,000-site skyline, with the live routing and certificate feeds running.</figcaption>
+    </figure>
+  </section>
+
   <section id="inspiration" class="wrap reveal">
     <p class="eyebrow">01 · THE DREAM OF 1995</p>
     <h2>Cyberspace, the way the movies promised</h2>
@@ -466,6 +478,12 @@
   const onScroll = () => bar.classList.toggle('solid', scrollY > 60);
   addEventListener('scroll', onScroll, { passive: true });
   onScroll();
+
+  // the flythrough plays (muted) while it's on screen, unless you prefer less motion
+  const fly = document.getElementById('fly');
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    new IntersectionObserver(([e]) => (e.isIntersecting ? fly.play().catch(() => {}) : fly.pause()), { threshold: 0.4 }).observe(fly);
+  }
 
   // sections fade up as they scroll in
   const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && (e.target.classList.add('in'), io.unobserve(e.target))), { threshold: 0.12 });
