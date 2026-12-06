@@ -49,6 +49,7 @@ const P = {
   isp: HOME.clone().add(new THREE.Vector3(500, 520, -560)),
 };
 const MAX_MINORS = 180;
+const HOSTS_MAX = 4000; // hosts remembered for timings, security and the session count
 const LOT = 400; // suburb lots: 3×3 per block
 
 // ------------------------------------------------------------------ ownership
@@ -734,23 +735,9 @@ export class Net {
     this.buildLogo(node, S);
     this.buildTicker(node);
   }
-  // logos switched on mid-session: ask again for the ones that came back empty
-  retryLogos() {
-    for (const node of this.corps.values()) {
-      if (node.hasLogo || !node.logoSize) continue;
-      for (const m of [...node.logo.children]) {
-        node.logo.remove(m);
-        m.geometry.dispose();
-        m.material.map?.dispose();
-        m.material.dispose();
-      }
-      this.buildLogo(node, node.logoSize);
-    }
-  }
   async buildLogo(node, S) {
-    node.logoSize = S;
     let img = null;
-    const url = this.loadLogo && (await this.loadLogo(node.corp.id, node.corp.site, node.corp.logo).catch(() => null));
+    const url = this.loadLogo && (await this.loadLogo(node.corp.id).catch(() => null));
     if (url) {
       img = new Image();
       img.src = url;
@@ -1634,6 +1621,7 @@ export class Net {
   onTiming(r) {
     let h = this.geoHosts.get(r.host);
     if (!h) {
+      if (this.geoHosts.size >= HOSTS_MAX) return; // a page inventing endless host names can't grow this forever
       h = { host: r.host, ip: r.ip, geo: r.geo, n: 0, tcp: [], ttfb: [], dns: [], tls: [], quic: false, item: null };
       this.geoHosts.set(r.host, h);
     }
@@ -1861,7 +1849,9 @@ export class Net {
   // came back unencrypted (red), the browser blocked a request (magenta) or a request failed (grey).
   onSec(r) {
     // per host, for the HUD's THIS SITE (a page's first requests come before its district exists)
-    const h = this.secByHost.get(r.host) || this.secByHost.set(r.host, { tls: null, http: 0, certErr: 0 }).get(r.host);
+    let h = this.secByHost.get(r.host);
+    if (!h && this.secByHost.size < HOSTS_MAX) this.secByHost.set(r.host, (h = { tls: null, http: 0, certErr: 0 }));
+    h ||= { tls: null, http: 0, certErr: 0 }; // past the cap: counted for this request only
     if (r.sec === 'tls') h.tls = { ...r, ...tlsGrade(r) };
     else if (r.sec === 'http') h.http++;
     else if (/^ERR_(CERT|SSL)/.test(r.error)) h.certErr++;
@@ -2449,7 +2439,7 @@ export class Net {
         continue;
       }
       this.stats.requests++;
-      this.stats.hosts.add(r.host);
+      if (this.stats.hosts.size < HOSTS_MAX) this.stats.hosts.add(r.host);
       const tracker = isTracker(r.host);
       if (tracker) this.stats.trackers++;
       const t = this.targetFor(r.host);
@@ -3203,7 +3193,7 @@ export class Net {
         lines = [
           ...lines,
           '',
-          `Live connections: ${this.stats.conns}  ·  browser requests this session: ${this.stats.requests} to ${this.stats.hosts.size} hosts (${this.stats.trackers} to trackers), ${fmtBytes(this.stats.bytes)} received`,
+          `Live connections: ${this.stats.conns}  ·  browser requests this session: ${this.stats.requests} to ${this.stats.hosts.size}${this.stats.hosts.size >= HOSTS_MAX ? '+' : ''} hosts (${this.stats.trackers} to trackers), ${fmtBytes(this.stats.bytes)} received`,
           ...(this.pc
             ? [
                 `Network adapters now: ↓ ${fmtRate(this.pc.rxRate)}  ↑ ${fmtRate(this.pc.txRate)}`,

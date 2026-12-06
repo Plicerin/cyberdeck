@@ -8,7 +8,7 @@ CYBERDECK draws your real network: your connections, the programs holding them, 
 
 ### The boot screen: nothing runs until you jack in
 
-Every launch opens on a boot screen with a **SYSTEMS CHECK**: one switch for each thing below that reads this PC or goes out to the internet, with what it does and who sees it. **Until you click JACK IN (or press Enter), nothing is read, run or sent**, not even the first page. (The browser engine inside, Electron, does set up its usual files in the app's data folder when it opens, as any browser does.) Then only what's switched on starts. Your choices are remembered for the next launch.
+Every launch opens on a boot screen with a **SYSTEMS CHECK**: one switch for each thing below that reads this PC or goes out to the internet, with what it does and who sees it. **Until you click JACK IN (or press Enter), nothing is read, run or sent**, not even the first page. (The browser engine inside, Electron, does set up its usual files in the app's data folder when it opens, as any browser does.) Then only what's switched on starts. Your choices are remembered for the next launch. Only one copy runs at a time: starting it again brings the open window forward.
 
 | Switch | Covers |
 |---|---|
@@ -17,11 +17,10 @@ Every launch opens on a boot screen with a **SYSTEMS CHECK**: one switch for eac
 | COOKIE JARS | reading Chrome, Edge and Brave's cookie jars |
 | ADDRESS NAMES | reverse DNS lookups sent to your DNS server |
 | ROUTE TRACES | `tracert` |
-| COMPANY LOGOS | fetching the 81 companies' icons |
 | LIVE ROUTING FEED (also B) | RIPE NCC's RIS Live |
 | NEW CERTIFICATES FEED (also N) | Let's Encrypt's Certificate Transparency log |
 
-**TOOLS → SWITCHES** on the gizmo brings the same screen back at any time. A switch turned off stops at once: a command or download it had under way is stopped (a running `tracert` is ended, logo and certificate downloads are cancelled, a log read in progress is thrown away), and what it had found leaves the city: connections, lookups, cookie owners, every route, the names from reverse DNS. Company logos already downloaded stay; they are public icons. Everything is switched on until you change it. Pages you jack into are always real visits; that is the browser itself, not a switch.
+**TOOLS → SWITCHES** on the gizmo brings the same screen back at any time. A switch turned off stops at once: a command or download it had under way is stopped (a running `tracert`, `netstat`, `tasklist`, PowerShell or `wevtutil` is ended, certificate downloads are cancelled, a log read in progress is thrown away, a reverse-DNS answer that arrives late is dropped), and what it had found leaves the city: connections, lookups, cookie owners, every route, the names from reverse DNS. Everything is switched on until you change it. Pages you jack into are always real visits; that is the browser itself, not a switch.
 
 ### Admin rights
 
@@ -34,7 +33,7 @@ Every launch opens on a boot screen with a **SYSTEMS CHECK**: one switch for eac
 
 ### It does not scan your network
 
-CYBERDECK does **not** look for other devices on your local network, scan ports, capture or sniff packets (it installs no capture driver), or open any port for others to connect to. Everything it knows about your network comes from Windows' own tools reporting on **this PC's** settings and connections, listed next. The only packets it sends into the network itself are the route traces described under "What goes out". One caveat: a page you jack into runs its own scripts, as in any browser, for up to 2 minutes, and a hostile page could try to reach addresses on your network the way any web page can. CYBERDECK's own image downloads refuse local and private addresses, so a page can't use the app itself to do that.
+CYBERDECK does **not** look for other devices on your local network, scan ports, capture or sniff packets (it installs no capture driver), or open any port for others to connect to. Everything it knows about your network comes from Windows' own tools reporting on **this PC's** settings and connections, listed next. The only packets it sends into the network itself are the route traces described under "What goes out". One caveat: a page you jack into runs its own scripts, as in any browser, for up to 2 minutes, and a hostile page could try to reach addresses on your network the way any web page can. CYBERDECK's own image downloads refuse local and private addresses: each address a name resolves to is checked, the connection is made to exactly the address that was checked, every redirect is checked again, and only web addresses are fetched, never local files. So a page can't use the app itself to reach your network.
 
 ### What it reads on this PC
 
@@ -42,20 +41,20 @@ CYBERDECK does **not** look for other devices on your local network, scan ports,
 |---|---|
 | **Network settings**: adapter name, this PC's local IP address, router (gateway) and DNS server addresses, computer name, Windows version | `Get-NetIPConfiguration` (PowerShell), once after JACK IN, and again if CONNECTIONS is switched back on |
 | **Every program's live internet connections**: the remote address and port of each open TCP connection on this PC, for every program, with the program's process ID | `netstat -ano` every 5 seconds |
-| **Names of running programs**, to label those connections | `tasklist` every 30 seconds |
+| **Names of running programs**, to label those connections | `tasklist` every 30 seconds; with PROGRAM LOOKUPS on, also up to every 5 seconds while a program that looked something up has no name yet |
 | **The PC's total bytes sent and received** (all programs, from the network adapters' counters) | `netstat -e` every second |
-| **Every program's DNS lookups** (every domain name looked up on this PC, and which program asked), only if you turned the DNS Client log on (see above) | `wevtutil` every 5 seconds. The first read takes the newest 3,000 lookups already in the log, so it can show lookups from before CYBERDECK started, even days old. After the switch has been off, reading resumes from the newest lookup, so nothing looked up while it was off is read |
+| **Every program's DNS lookups** (every domain name looked up on this PC, and which program asked), only if you turned the DNS Client log on (see above) | `wevtutil` every 5 seconds while the log is on. Whether it is on is checked with `wevtutil gl` (every 30 seconds while it's off, every minute while it's on), so that runs even if you never turned the log on. The first read takes the newest 3,000 events already in the log (a lookup is usually two events, so about 1,500 lookups), so it can show lookups from before CYBERDECK started, even days old. After the switch has been off, reading resumes from the newest event, so nothing looked up while it was off is read |
 | **Your browsers' cookie jars**: Chrome, Edge and Brave (the default profile and each `Profile N`), plus CYBERDECK's own. For each cookie, only its domain, name and dates (created, last used, expires) are read; **your browsers' cookie values are never read**, encrypted or not. (For CYBERDECK's own profile, Electron's cookie list includes the values; they are ignored and never stored.) | At JACK IN, again when COOKIE JARS is switched back on, and whenever you press K. Each jar is copied into the app's data folder (a running browser locks the original), read, and the copy deleted at once |
 
-Those five Windows commands (`powershell`, `netstat`, `tasklist`, `wevtutil`, `tracert`) are the only programs CYBERDECK starts. Each runs only while its switch is on; all of them only read, and none needs admin rights. Closing the app ends any still running. **None of what it reads on this PC is sent anywhere**, with one exception: with ADDRESS NAMES on, the remote addresses from `netstat` are looked up in reverse DNS (see the next table). It has no telemetry, no analytics, no account and no update check.
+Those five Windows commands (`powershell`, `netstat`, `tasklist`, `wevtutil`, `tracert`) are the only programs CYBERDECK starts, apart from Electron's own helper processes (and `python`, which the one-off build script `tools/interconnects.mjs` uses to unpack its data if `bzip2` isn't installed). Each is started by its full path in `C:\Windows\System32`, never looked up by name. Each runs only while its switch is on; all of them only read, and none needs admin rights. Closing the app ends any still running. **None of what it reads on this PC is sent anywhere**, with one exception: with ADDRESS NAMES on, the addresses it found (the remote addresses from `netstat`, your router and DNS servers, and each route-trace hop) are looked up in reverse DNS (see the next table). It has no telemetry, no analytics, no account and no update check.
 
 ### What goes out to the internet
 
 | What | When | Who sees it |
 |---|---|---|
-| **Web pages** | The first page (Wikipedia's *Johnny Mnemonic* article) opens when you click JACK IN, and every page you jack into is a real visit in a hidden browser window | The site and everything it loads, as in any browser: your IP address, and cookies, which are kept in CYBERDECK's own profile, separate from your browsers'. The hidden window identifies itself as plain Chrome. CYBERDECK also downloads up to 16 of each page's images itself, to hang them in the city: public addresses only, with no referrer, so the image's server isn't told which page it was on |
-| **Company logos** | The first time COMPANY LOGOS is on: for each of the 81 companies downtown, a few requests (its home page, its icon files, up to three web-app manifest files), then cached. They identify as Chrome, and use a separate session kept only in memory, so none of CYBERDECK's or your browsers' cookies go with them | Those 81 sites, plus any host they redirect to or keep their icons on (such as a CDN) |
-| **Route traces** | `tracert` to 1.1.1.1 when you jack in, and to every site you visit: up to 18 hops of ICMP packets | Every router along the way, and the site. Turning ROUTE TRACES off ends a trace under way |
+| **Web pages** | The first page (Wikipedia's *Johnny Mnemonic* article) opens when you click JACK IN, and every page you jack into is a real visit in a hidden browser window | The site and everything it loads, as in any browser: your IP address, and cookies, which are kept in CYBERDECK's own profile, separate from your browsers'. The hidden window's user-agent string says plain Chrome. It is muted, can't open pop-ups or download files, and gets no permissions. CYBERDECK also downloads up to 16 of each page's images itself, to hang them in the city: public addresses only, up to 6 MB each, with no cookies and no referrer, so the image's server isn't sent your cookies or told which page it was on |
+| **Company logos** | Never: the 81 companies' icons ship with the app, in `assets/logos/` | Nobody |
+| **Route traces** | `tracert` to 1.1.1.1 when you jack in, and to every site you visit (at most 12 at once): up to 18 hops of ICMP packets | Every router along the way, and the site. Turning ROUTE TRACES off ends a trace under way; switching ADDRESS NAMES on or off only redraws finished traces |
 | **Reverse DNS lookups**: the name of every remote address any program on this PC is connected to, every route-trace hop, your router and DNS servers | Whenever a new address appears, while ADDRESS NAMES is on. Off, connections are named from program lookups when that log is on, and otherwise shown as bare addresses with their network's owner | Your DNS server (your router, ISP or whoever you set), and the owner of each address block |
 | **Live routing feed** (RIPE NCC RIS Live, about 20–25 KB/s) | **On by default**; B turns it off (remembered) | RIPE NCC |
 | **New certificates feed** (Let's Encrypt's Certificate Transparency log, and Google's list of logs; about 12 KB/s) | **On by default**; N turns it off (remembered) | Let's Encrypt, Google |
@@ -63,17 +62,18 @@ Those five Windows commands (`powershell`, `netstat`, `tasklist`, `wevtutil`, `t
 | **Client certificates** (the ones Windows keeps for work, school or device sign-in) | Never: a server that asks for one gets none | Nobody |
 | **Installing** (`npm install`) | Once, when you set it up | The npm registry, and GitHub (Electron's own installer downloads its program from there) |
 
+Pages in the hidden window use your Windows proxy settings, as any browser does. The two live feeds and CYBERDECK's own image downloads don't: they connect directly.
+
 ### What it keeps on disk
 
-All in the app's data folder, `%APPDATA%\cyberdeck`. **TOOLS → FORGET STORED DATA** (press it twice) deletes the cookie-jar summaries and the image shapes you set, and clears CYBERDECK's own browsing profile at once. Chromium keeps a few profile files open while it runs (its script cache and its list of servers among them), so the profile folder is deleted completely the next time CYBERDECK starts. The city already on screen stays until you close the app. Deleting the folder removes everything, settings and logos included:
+All in the app's data folder, `%APPDATA%\cyberdeck`. **TOOLS → FORGET STORED DATA** (press it twice) deletes the cookie-jar summaries (the empty `cookie-scan` folders stay) and the image shapes you set, and clears CYBERDECK's own browsing profile at once. Chromium keeps a few profile files open while it runs (its script cache and its list of servers among them), so the profile folder is deleted completely the next time CYBERDECK starts (an empty `forget-profile` file marks that it's due, and goes with it). The city already on screen stays until you close the app. Deleting the folder removes everything, settings included:
 
 - `cookie-scan/`: the last summary read from each browser's cookie jar (which domains hold cookies, how many, and their dates). It amounts to an outline of where you have browsed, and it is kept until you delete it.
 - CYBERDECK's own browser profile (`Partitions/cyberdeck`): cookies, cache and site storage of the pages you jacked into.
-- `logos/`: the company icons, and an empty marker file for each company that has none.
 - Your settings (switches, feeds on or off, field of view) and the image shapes you set (kept per image address, so they say which pages you saw), in its local storage.
 - Electron's usual engine files (its cache, GPU cache and preferences).
 
-Nothing is written anywhere else, apart from screenshots from the debug `--shot` flag (`shots/`, or wherever `--out` points). Older versions put the cookie-jar copies in your temp folder; CYBERDECK deletes any it finds there, along with its own leftovers, when it next reads the jars.
+Nothing is written anywhere else, apart from the app's own folder, where `npm start` rebuilds `dist/renderer.js` (and its source map) each time, and screenshots from the debug `--shot` flag (`shots/`, or wherever `--out` points). Older versions put the cookie-jar copies in your temp folder; CYBERDECK deletes any it finds there, along with its own leftovers, when it next reads the jars. Older versions also downloaded the company logos into a `logos/` folder in the data folder; CYBERDECK deletes it when it starts.
 
 ## Run
 
@@ -84,6 +84,8 @@ npm start
 ```
 
 `node tools/geo.mjs` builds the server-location index from the DB-IP table in `data/geo/`, once, on this PC (the index is too big to keep in git).
+
+The company logos in `assets/logos/` were fetched once with `npx electron tools/logos.mjs`, which takes each company's icon from its own home page through Electron's browser engine (cookies kept in memory only). Run it again to fetch missing ones, or with company ids from `src/corps.js` to refetch those. The app itself never downloads them.
 
 ## The gizmo
 
@@ -120,7 +122,7 @@ The world is a city on a street grid, built from the real network your machine i
 |---|---|
 | **Home cluster** (THIS COMPUTER, DNS, ROUTER, ISP) | Windows network config (`Get-NetIPConfiguration`) and a `tracert` to 1.1.1.1 |
 | **Downtown**: one skyscraper per corporation (NVIDIA, Apple, Microsoft, Google, Amazon, Meta, … down to Wikimedia), biggest in the centre | `src/corps.js`: approximate company value (late 2025, editable) sets height and footprint; domains decide who owns which host. They light up as traffic reaches them. Click one to jack into its site |
-| **Logo** spinning on each skyscraper's roof | The company's own site icon (`<link rel=icon>` / `apple-touch-icon` on its home page), fetched once in a separate session and cached in the app's data folder (`logos/`; delete a file to refetch it). If none can be fetched, the badge shows the name |
+| **Logo** spinning on each skyscraper's roof | The company's own site icon (`<link rel=icon>` / `apple-touch-icon` on its home page, or its web-app manifest), shipped with the app in `assets/logos/`. A company with none shows its name on the badge |
 | **Host modules** around a skyscraper's base | One small annex per host of that company seen this session (from browser requests and the PC's live connections), bridged to the tower; it grows with that host's traffic and flashes on each request. Hover for its numbers, click for a panel. Up to 72 per company |
 | **Ticker** band scrolling round each skyscraper | Live numbers for that company: requests from this browser, live connections, hosts seen, which programs hold the connections, then its busiest hosts with their counts. Refreshed every 1.5 s; a company with no traffic shows its value and the domains it owns |
 | **Floating screen** hovering beside each active skyscraper | That company's live connections from this PC: which programs hold them (with counts) and each remote host:port ×count, plus browser requests and hosts seen. It turns to face you, fades out when the traffic stops, and a click opens the full list |
@@ -145,7 +147,7 @@ The world is a city on a street grid, built from the real network your machine i
 | **Amber hop chain** into each district | A `tracert` to that site, one node per hop (click for the full route) |
 
 Click the home nodes for details: the computer node lists which programs hold live connections.
-None of what CYBERDECK reads on this PC is sent to an outside service. What does go out (pages, logos, route traces, reverse DNS lookups, the two live feeds) is listed under [What CYBERDECK does on your computer](#what-cyberdeck-does-on-your-computer-read-this-first).
+None of what CYBERDECK reads on this PC is sent to an outside service. What does go out (pages, their images, route traces, reverse DNS lookups, the two live feeds) is listed under [What CYBERDECK does on your computer](#what-cyberdeck-does-on-your-computer-read-this-first).
 
 ## Moving around
 
@@ -165,6 +167,7 @@ Mouse look (click the view to capture the mouse, Esc to free it) · WASD fly · 
 
 ## Data sources
 
+- **Company logos**: each company's own site icon (`assets/logos/`), a trademark of that company, used only to label its building.
 - **Network owners**: [iptoasn.com](https://iptoasn.com) IP-to-ASN table (`data/ip2asn-combined.tsv.gz`), looked up locally.
 - **Top sites**: the Tranco list (`data/tranco-<id>-top20000.csv`), https://tranco-list.eu: V. Le Pochat et al., "Tranco: A Research-Oriented Top Sites Ranking Hardened Against Manipulation", NDSS 2019.
 - **Owners**: DuckDuckGo Tracker Radar entity map (`data/tracker-radar-entity_map.json`), https://github.com/duckduckgo/tracker-radar, © Duck Duck Go, Inc., licensed CC BY-NC-SA 4.0. `src/skyline.json`, built from it, is under the same licence. `tools/skyline.mjs` corrects three stale entries (Yahoo, Adevinta, Marxist Internet Archive).

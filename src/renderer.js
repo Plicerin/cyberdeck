@@ -125,7 +125,7 @@ const anims = [];
 
 // The wider net: home cluster, megastructures, live traffic.
 const net = new Net(scene, {
-  loadLogo: (id, site, hint) => window.deck.logo(id, site, hint),
+  loadLogo: (id) => window.deck.logo(id),
   resolveDistrict: (host) => {
     const h = host.replace(/^www\d?\./, '');
     if (current && current.data.host === h) return current;
@@ -239,11 +239,10 @@ function toggleCerts() {
 const SWITCH_KEY = 'cyberdeck.switches';
 const SWITCHES = [
   { id: 'pc', name: 'CONNECTIONS ON THIS PC', where: 'THIS PC', what: "Every program's live internet connections and the programs' names, this PC's network settings and its total bytes in and out (netstat, tasklist, Get-NetIPConfiguration)." },
-  { id: 'lookups', name: 'PROGRAM LOOKUPS', where: 'THIS PC', what: "The domain names every program looks up, from Windows' DNS Client log. Windows keeps that log off until you turn it on with an admin command (see the README)." },
+  { id: 'lookups', name: 'PROGRAM LOOKUPS', where: 'THIS PC', what: "The domain names every program on this PC looks up (other accounts' too), from Windows' DNS Client log, starting with about 1,500 already in it; tasklist names the programs. Windows keeps that log off until you turn it on with an admin command (see the README)." },
   { id: 'cookies', name: 'COOKIE JARS', where: 'THIS PC', what: 'Which companies hold cookies on you in Chrome, Edge and Brave: each cookie\'s domain, name and dates, never its value.' },
-  { id: 'rdns', name: 'ADDRESS NAMES', where: 'GOES OUT', what: 'Asks your DNS server for the name of every address your programs connect to. Your DNS server sees that list.' },
+  { id: 'rdns', name: 'ADDRESS NAMES', where: 'GOES OUT', what: 'Asks your DNS server for the name of every address your programs connect to, and of your router, your DNS servers and each router on a traced route. Your DNS server sees that list.' },
   { id: 'traces', name: 'ROUTE TRACES', where: 'GOES OUT', what: 'A tracert to 1.1.1.1 and to each site you visit. Every router on the way sees the packets.' },
-  { id: 'logos', name: 'COMPANY LOGOS', where: 'GOES OUT', what: "Fetches each of the 81 downtown companies' icon from its own site, once, then keeps it." },
   { id: 'routes', name: 'LIVE ROUTING FEED', where: 'GOES OUT', key: 'B', what: "The internet's routing changes as they happen, from RIPE NCC's RIS Live (about 25 KB/s)." },
   { id: 'certs', name: 'NEW CERTIFICATES FEED', where: 'GOES OUT', key: 'N', what: "New TLS certificates from Let's Encrypt's public Certificate Transparency log, found through Google's list of logs (about 12 KB/s)." },
 ];
@@ -272,25 +271,26 @@ async function applySwitches(changed) {
     if (!sw.pc) net.pc = null;
     window.deck.home().then((h) => net.setHome(h)); // router and DNS names come and go with ADDRESS NAMES
   }
-  if ('traces' in changed || 'rdns' in changed) retrace();
-  if ('logos' in changed && sw.logos) net.retryLogos();
+  if ('traces' in changed) retrace();
+  else if ('rdns' in changed) retrace(true); // names on or off: finished traces redrawn, no new tracert
   if ('cookies' in changed && sw.cookies) rescanCookies();
   hud.lookups();
   hud.who();
 }
-// ROUTE TRACES or ADDRESS NAMES changed: off removes every route from the city (the ISP's and each
-// site's); on draws them again (finished traces come back from main's cache, with or without names)
-function retrace() {
+// ROUTE TRACES changed: off removes every route from the city (the ISP's and each site's); on draws
+// them again (finished traces come back from main's cache). ADDRESS NAMES changed (`cachedOnly`):
+// finished traces are redrawn with or without names, and no new tracert is started.
+function retrace(cachedOnly = false) {
   if (!sw.traces) {
     net.setIspRoute([], true);
     for (const d of districts) net.removeRoute(d);
     return;
   }
-  window.deck.route('1.1.1.1').then((hops) => sw.traces && net.setIspRoute(hops));
-  for (const d of districts) traceDistrict(d);
+  window.deck.route('1.1.1.1', cachedOnly).then((hops) => sw.traces && (hops.length || !cachedOnly) && net.setIspRoute(hops));
+  for (const d of districts) traceDistrict(d, cachedOnly);
 }
-function traceDistrict(d) {
-  window.deck.route(d.data.host).then((hops) => {
+function traceDistrict(d, cachedOnly = false) {
+  window.deck.route(d.data.host, cachedOnly).then((hops) => {
     if (sw.traces && !d.disposed && hops.length) net.addRoute(d, hops);
   });
 }

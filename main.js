@@ -6,6 +6,10 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const dns = require('dns').promises;
+const net = require('net');
+const http = require('http');
+const https = require('https');
+const zlib = require('zlib');
 const { execFile } = require('child_process');
 const asn = require('./asn');
 
@@ -17,8 +21,21 @@ const SHOT = process.argv.includes('--shot');
 const START_URL = arg('url') || 'https://en.wikipedia.org/wiki/Johnny_Mnemonic_(film)';
 const PARTITION = 'persist:cyberdeck';
 // Test runs: `--user-data=<folder>` keeps everything the app stores (settings, switches, cookie-jar
-// summaries, its browsing profile, logos) in that folder instead of the usual one.
+// summaries, its browsing profile) in that folder instead of the usual one.
 if (arg('user-data')) app.setPath('userData', path.resolve(arg('user-data')));
+
+// One CYBERDECK at a time per settings folder: a second copy would share the first one's browsing
+// profile (and could delete it from under it, below). Opening it again brings the window forward.
+if (!app.requestSingleInstanceLock()) {
+  console.log('[deck] already running; bringing that window forward');
+  app.exit(0);
+  process.exit(0);
+}
+app.on('second-instance', () => {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+});
 
 // FORGET STORED DATA clears CYBERDECK's browsing profile at once, but Chromium keeps a few files
 // that can't be cleared while the profile is open (its script cache, its list of servers). So
@@ -36,8 +53,8 @@ if (fs.existsSync(FORGET_MARK)) {
 }
 
 // A server that asks for a client certificate (the ones Windows keeps for work, school or device
-// sign-in) gets none. Electron would otherwise hand over the first one, without asking, both from
-// the hidden page window and from the app's own image and logo downloads.
+// sign-in) gets none. Electron would otherwise hand over the first one, without asking, from the
+// hidden page window. (The app's own image downloads run in Node, which never sends one.)
 app.on('select-client-certificate', (e, _wc, _url, _list, cb) => {
   e.preventDefault();
   cb();
@@ -89,17 +106,19 @@ ipcMain.on('certs:enable', (_e, on) => ct.setEnabled(!!on));
 const cookies = require('./cookies');
 const geo = require('./geo'); // IP → city (DB-IP Lite), loaded on first use
 const lookups = require('./lookups'); // every program's DNS lookups (Windows DNS Client log)
+let cookieScan = null; // one scan at a time, and at most one every 3 s
 ipcMain.handle('cookies:scan', async () => {
   await switchesArrived;
   if (!SW.cookies) return [{ key: 'COOKIE JARS', status: 'switched off on the boot screen', cookies: 0 }];
-  return cookies.scan();
+  cookieScan ||= cookies.scan().finally(() => setTimeout(() => (cookieScan = null), 3000));
+  return cookieScan;
 });
 
 // ---------------------------------------------------------------- switches
 // What CYBERDECK may read on this PC and send out, chosen on the boot screen. Nothing here starts
 // until the renderer sends them (when you click JACK IN), and each one is checked again every
 // time it runs, so turning one off mid-session stops it at once.
-const SW = { pc: false, lookups: false, cookies: false, rdns: false, traces: false, logos: false };
+const SW = { pc: false, lookups: false, cookies: false, rdns: false, traces: false };
 let switchesIn;
 const switchesArrived = new Promise((r) => (switchesIn = r));
 ipcMain.handle('deck:switches', (_e, s) => {
@@ -115,10 +134,12 @@ ipcMain.handle('deck:switches', (_e, s) => {
   if (!SW.lookups) lookups.clear();
   if (!SW.rdns) rdnsCache.clear();
   if (!SW.pc) homeCfg = null;
-  if (was.pc && !SW.pc) stopCommands('netstat');
+  if (was.pc && !SW.pc) {
+    for (const c of ['netstat', 'tasklist', 'powershell']) stopCommands(c); // whatever is still running
+    procNames = new Map();
+    procStamp = 0;
+  }
   if (was.traces && !SW.traces) stopTraces(); // a tracert still running is stopped
-  if (was.logos && !SW.logos) stopLogos(); // logo downloads under way are dropped
-  if (!was.logos && SW.logos && logoStop.signal.aborted) logoStop = new AbortController();
   cookies.setEnabled(SW.cookies);
   switchesIn();
   return SW;
@@ -524,57 +545,114 @@ ipcMain.handle('net:jack', async (_e, url) => {
   }
 });
 
-// An image address the app may download itself: a public server, never this PC, the home network
-// or a VPN's private range. (A page could otherwise make the app send requests to the router or
-// other devices.) Checked for every request the app itself makes in the browsing session,
-// redirects included, by the filter set up at startup (see guardOwnRequests).
-const IMAGE_MAX = 6 * 1024 * 1024;
-const blockedIp = (ip) => {
-  ip = ip.replace(/^::ffff:/i, '');
-  return isPrivate(ip) || /^(22[4-9]|2[3-5]\d)\./.test(ip) || /^ff/i.test(ip); // + multicast, broadcast
+// ---------------------------------------------------------------- the app's own downloads
+// Page images are downloaded by the app itself (in Node, not in the page window). A page could
+// otherwise use them to make the app send requests to this PC, the home network or a VPN, so:
+// - only http(s) addresses are fetched (never local files);
+// - every address a name resolves to must be public, and the connection goes to exactly the
+//   address that was checked (a name that answers differently the second time can't slip past);
+// - addresses written as numbers are checked the same way, in every spelling (the URL parser
+//   normalises them; IPv4 written inside IPv6 is checked as the IPv4 address it is, and NAT64,
+//   Teredo and 6to4 forms are refused outright);
+// - each redirect is checked again, five at most;
+// - the size is capped while reading, and every download has a time limit.
+// No cookies, no referrer and no client certificate are sent. It identifies as plain Chrome.
+const BLOCKED = new net.BlockList();
+for (const [a, p] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]])
+  BLOCKED.addSubnet(a, p, 'ipv4'); // ... 224/3: multicast, reserved and broadcast
+// (IPv4 written inside IPv6, ::ffff:a.b.c.d, needs no rule: the list checks it against the IPv4 ones)
+for (const [a, p] of [['::', 96], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['100::', 64], ['2001::', 32], ['2001:db8::', 32], ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8]])
+  BLOCKED.addSubnet(a, p, 'ipv6');
+const publicIp = (ip) => {
+  const v = net.isIP(ip);
+  return v !== 0 && !BLOCKED.check(ip, v === 4 ? 'ipv4' : 'ipv6');
 };
-async function publicAddress(u) {
-  if (!/^https?:$/.test(u.protocol)) return false;
-  const h = u.hostname.replace(/^\[|\]$/g, '');
-  if (/(^|\.)localhost$/i.test(h)) return false;
-  const ips = require('net').isIP(h) ? [h] : (await dns.lookup(h, { all: true, verbatim: true }).catch(() => [])).map((a) => a.address);
-  return ips.length > 0 && !ips.some(blockedIp);
+// the resolver the connection itself uses: it only ever hands over addresses that passed
+function publicLookup(host, opts, cb) {
+  dns.lookup(host, { all: true, verbatim: true }).then((list) => {
+    if (!list.length || !list.every((a) => publicIp(a.address))) return cb(Object.assign(new Error(`not a public address: ${host}`), { code: 'ENOTPUBLIC' }));
+    if (opts && opts.all) cb(null, list);
+    else cb(null, list[0].address, list[0].family);
+  }, cb);
 }
-function guardOwnRequests(ses) {
-  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => {
-    if (d.webContentsId) return cb({}); // a page's own request: the page decides, as in any browser
-    publicAddress(new URL(d.url)).then(
-      (ok) => (ok || console.log('[image] not a public address:', new URL(d.url).host), cb({ cancel: !ok })),
-      () => cb({ cancel: true })
-    );
+// -> { ok, status, url (after redirects), ip, type, buf }. Past `max` bytes (after decompression)
+// it fails.
+function download(url, { signal, max, accept = '*/*', hops = 5 }) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try {
+      u = new URL(url);
+    } catch {
+      return reject(new Error('not a web address'));
+    }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return reject(new Error('not a web address'));
+    const host = u.hostname.replace(/^\[|\]$/g, '');
+    if (net.isIP(host) && !publicIp(host)) return reject(new Error(`not a public address: ${host}`));
+    if (/(^|\.)localhost\.?$/i.test(host)) return reject(new Error(`not a public address: ${host}`));
+    if (signal.aborted) return reject(signal.reason);
+    const req = (u.protocol === 'https:' ? https : http).get(u, {
+      agent: false,
+      lookup: publicLookup,
+      headers: { 'user-agent': session.fromPartition(PARTITION).getUserAgent(), accept, 'accept-language': 'en-US,en;q=0.9', 'accept-encoding': 'gzip, br' },
+    });
+    const abort = () => (req.destroy(), reject(signal.reason));
+    signal.addEventListener('abort', abort, { once: true });
+    const settle = (fn, v) => (signal.removeEventListener('abort', abort), fn(v));
+    req.on('error', (e) => settle(reject, e));
+    req.on('response', (res) => {
+      const status = res.statusCode;
+      if (status >= 300 && status < 400 && res.headers.location) {
+        req.destroy();
+        if (!hops) return settle(reject, new Error('too many redirects'));
+        let next;
+        try {
+          next = new URL(res.headers.location, u).href;
+        } catch {
+          return settle(reject, new Error('bad redirect'));
+        }
+        signal.removeEventListener('abort', abort);
+        return download(next, { signal, max, accept, hops: hops - 1 }).then(resolve, reject);
+      }
+      const head = { ok: status >= 200 && status < 300, status, url: u.href, ip: res.socket?.remoteAddress || null, type: String(res.headers['content-type'] || '').split(';')[0].trim().toLowerCase() };
+      if (!head.ok) return req.destroy(), settle(resolve, { ...head, buf: Buffer.alloc(0) });
+      const enc = String(res.headers['content-encoding'] || 'identity').trim().toLowerCase();
+      if (enc === 'identity' && +res.headers['content-length'] > max) return req.destroy(), settle(reject, new Error('too big'));
+      const body = enc === 'gzip' || enc === 'x-gzip' ? res.pipe(zlib.createGunzip()) : enc === 'br' ? res.pipe(zlib.createBrotliDecompress()) : enc === 'identity' ? res : null;
+      if (!body) return req.destroy(), settle(reject, new Error(`unknown encoding ${enc}`));
+      const parts = [];
+      let size = 0;
+      body.on('data', (c) => {
+        if (size + c.length > max) {
+          req.destroy();
+          body.destroy();
+          return settle(reject, new Error('too big'));
+        }
+        size += c.length;
+        parts.push(c);
+      });
+      body.on('end', () => settle(resolve, { ...head, buf: Buffer.concat(parts) }));
+      body.on('error', (e) => settle(reject, e));
+      if (body !== res) res.on('error', (e) => settle(reject, e));
+    });
   });
 }
+
+// Pictures on a page, drawn into its district. Shown with the page's other traffic, too.
+const IMAGE_MAX = 6 * 1024 * 1024;
 ipcMain.handle('net:image', async (_e, src) => {
-  // page images only: web addresses, never local files or other schemes (no referrer is sent)
   if (typeof src !== 'string' || !/^https?:\/\//i.test(src)) return null;
-  // 15 s for the whole download, body included: a server that trickles or never ends is dropped
-  const signal = AbortSignal.timeout(15000);
   try {
-    const res = await session.fromPartition(PARTITION).fetch(src, { signal });
-    if (!res.ok) return console.log('[image]', res.status, src), null;
-    const type = (res.headers.get('content-type') || '').split(';')[0];
-    if (!type.startsWith('image/')) return console.log('[image] not an image:', type, src), null;
-    if (+res.headers.get('content-length') > IMAGE_MAX) return null;
-    // read it piece by piece, giving up as soon as it passes the cap
-    const parts = [];
-    let size = 0;
-    const reader = res.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > IMAGE_MAX) {
-        reader.cancel().catch(() => {});
-        return null;
-      }
-      parts.push(value);
-    }
-    return `data:${type};base64,${Buffer.concat(parts).toString('base64')}`;
+    // 15 s for the whole download, body included: a server that trickles or never ends is dropped
+    const r = await download(src, { signal: AbortSignal.timeout(15000), max: IMAGE_MAX, accept: 'image/avif,image/webp,image/*,*/*;q=0.8' });
+    if (!r.ok) return console.log('[image]', r.status, src), null;
+    if (!r.type.startsWith('image/')) return console.log('[image] not an image:', r.type, src), null;
+    try {
+      const ip = r.ip && r.ip.replace(/^::ffff:/i, '');
+      const row = { host: new URL(r.url).hostname, ip, type: 'Image', cached: false, bytes: r.buf.length };
+      if (ip && asn.isLoaded()) row.as = asn.lookup(ip);
+      reqBatch.push(row);
+    } catch {}
+    return `data:${r.type};base64,${r.buf.toString('base64')}`;
   } catch (e) {
     console.log('[image] failed', src, e.message);
     return null;
@@ -582,187 +660,36 @@ ipcMain.handle('net:image', async (_e, src) => {
 });
 
 // ---------------------------------------------------------------- corporate logos
-// Each company's own icon, read from its home page (<link rel=icon / apple-touch-icon>),
-// fetched once in a separate session (so it isn't counted as browsing traffic) and cached on disk.
-const LOGO_DIR = path.join(app.getPath('userData'), 'logos');
-const logoJobs = new Map();
-let logoSes = null;
-// COMPANY LOGOS off: every logo download under way is cancelled, and jobs still waiting are dropped
-let logoGen = 0;
-let logoStop = new AbortController();
-const logoSignal = (ms) => AbortSignal.any([AbortSignal.timeout(ms), logoStop.signal]);
-function stopLogos() {
-  logoGen++;
-  logoStop.abort(); // stays aborted (so a download loop that's mid-way can't start another) until on again
-}
-function logoSession() {
-  if (!logoSes) {
-    logoSes = session.fromPartition('cyberdeck-logos');
-    logoSes.setUserAgent(session.fromPartition(PARTITION).getUserAgent());
-  }
-  return logoSes;
-}
-async function fetchImage(ses, url) {
-  try {
-    const res = await ses.fetch(url, { signal: logoSignal(10000) });
-    if (!res.ok) return null;
-    let type = (res.headers.get('content-type') || '').split(';')[0].trim();
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (!buf.length || buf.length > 3 * 1024 * 1024) return null;
-    if (!type.startsWith('image/')) {
-      if (/\.svg(\?|$)/i.test(url) && /<svg/i.test(buf.toString('utf8', 0, 2000))) type = 'image/svg+xml';
-      else if (/\.ico(\?|$)/i.test(url)) type = 'image/x-icon';
-      else return null;
-    }
-    return { type, buf };
-  } catch {
-    return null;
-  }
-}
-// A logo kept as a CSS background image: "https://site/x.css#class-name".
-async function logoFromCss(ses, ref) {
-  try {
-    const [url, cls] = ref.split('#');
-    const res = await ses.fetch(url, { signal: logoSignal(12000) });
-    const css = await res.text();
-    const esc = cls.replace(/[^\w-]/g, '');
-    const m = css.match(new RegExp(String.raw`\.` + esc + String.raw`\s*\{[^}]*?background-image:\s*url\((['"]?)(.*?)\1\)`));
-    if (!m) return null;
-    const src = m[2];
-    const d = src.match(/^data:([^;,]+)(?:;charset=[^;,]+)?(;base64)?,(.*)$/s);
-    if (d) {
-      const buf = d[2] ? Buffer.from(d[3], 'base64') : Buffer.from(decodeURIComponent(d[3]), 'utf8');
-      return d[1].startsWith('image/') ? { type: d[1], buf } : null;
-    }
-    return fetchImage(ses, new URL(src, url).href);
-  } catch {
-    return null;
-  }
-}
-// Icons listed in a web-app manifest (often the only large ones a site has).
-async function manifestIcons(ses, url) {
-  try {
-    const res = await ses.fetch(url, { signal: logoSignal(8000) });
-    if (!res.ok) return [];
-    const m = JSON.parse(await res.text());
-    return (m.icons || [])
-      .filter((i) => i && i.src)
-      .map((i) => {
-        const n = Math.max(0, ...String(i.sizes || '').split(/\s+/).map((x) => parseInt(x, 10) || 0));
-        const svg = /svg/i.test(i.type || '') || /\.svg(\?|$)/i.test(i.src) || /any/i.test(i.sizes || '');
-        const maskable = /maskable/.test(i.purpose || '') && !/any/.test(i.purpose || '');
-        return { url: new URL(i.src, res.url || url).href, score: (svg ? 400 : n) - (maskable ? 50 : 0) };
-      });
-  } catch {
-    return [];
-  }
-}
-async function findLogo(site, hint) {
-  const ses = logoSession();
-  if (hint) {
-    const img = /\.css#/.test(hint) ? await logoFromCss(ses, hint) : await fetchImage(ses, hint);
-    if (img) return img;
-    console.log('[logo] hint failed', hint);
-  }
-  const cands = [];
-  const manifests = new Set();
-  try {
-    const res = await ses.fetch(site, { signal: logoSignal(12000) });
-    const html = (await res.text()).slice(0, 400000);
-    const base = res.url || site;
-    for (const tag of html.match(/<link\b[^>]*>/gi) || []) {
-      const rel = (tag.match(/\brel\s*=\s*["']?([^"'>]+)/i) || [])[1]?.toLowerCase() || '';
-      const href = (tag.match(/\bhref\s*=\s*["']?([^"'\s>]+)/i) || [])[1];
-      if (!href) continue;
-      if (/manifest/.test(rel)) {
-        try {
-          manifests.add(new URL(href.replace(/&amp;/g, '&'), base).href);
-        } catch {}
-        continue;
-      }
-      if (!/icon/.test(rel) || /mask-icon/.test(rel)) continue;
-      const sizes = (tag.match(/\bsizes\s*=\s*["']?([^"'>]+)/i) || [])[1] || '';
-      const n = Math.max(0, ...sizes.split(/\s+/).map((x) => parseInt(x, 10) || 0));
-      const svg = /\.svg(\?|$)/i.test(href) || /svg/i.test(tag);
-      const score = svg ? 400 : n || (/apple-touch/.test(rel) ? 180 : 32);
-      try {
-        cands.push({ url: new URL(href.replace(/&amp;/g, '&'), base).href, score });
-      } catch {}
-    }
-    cands.push({ url: new URL('/apple-touch-icon.png', base).href, score: 170 });
-    cands.push({ url: new URL('/favicon.ico', base).href, score: 16 });
-    for (const p of ['/manifest.json', '/site.webmanifest', '/manifest.webmanifest']) manifests.add(new URL(p, base).href);
-    for (const m of manifests) cands.push(...(await manifestIcons(ses, m)));
-  } catch (e) {
-    console.log('[logo] page failed', site, e.message);
-    try {
-      cands.push({ url: new URL('/apple-touch-icon.png', site).href, score: 170 }, { url: new URL('/favicon.ico', site).href, score: 16 });
-    } catch {}
-  }
-  cands.sort((a, b) => b.score - a.score);
-  for (const c of cands) {
-    const img = await fetchImage(ses, c.url);
-    if (img) return img;
-  }
-  return null;
-}
-const LOGO_EXT = { 'image/png': 'png', 'image/svg+xml': 'svg', 'image/x-icon': 'ico', 'image/vnd.microsoft.icon': 'ico', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif' };
-let logoSlots = 0;
-const logoWaiters = [];
-async function withLogoSlot(fn) {
-  if (logoSlots >= 4) await new Promise((r) => logoWaiters.push(r));
-  logoSlots++;
-  try {
-    return await fn();
-  } finally {
-    logoSlots--;
-    logoWaiters.shift()?.();
-  }
-}
-ipcMain.handle('net:logo', (_e, id, site, hint) => {
-  if (!/^[a-z0-9-]+$/.test(id) || !/^https:\/\//.test(site)) return null;
-  if (hint && !/^https:\/\//.test(hint)) hint = null;
-  if (!logoJobs.has(id)) {
-    logoJobs.set(
-      id,
-      (async () => {
-        await switchesArrived; // nothing, not even the logo cache, before JACK IN
-        fs.mkdirSync(LOGO_DIR, { recursive: true });
-        const hit = fs.readdirSync(LOGO_DIR).find((f) => f.startsWith(id + '.'));
-        if (hit) {
-          if (hit.endsWith('.none')) return null;
-          const ext = hit.split('.').pop();
-          const type = Object.keys(LOGO_EXT).find((k) => LOGO_EXT[k] === ext) || 'image/png';
-          return `data:${type};base64,${fs.readFileSync(path.join(LOGO_DIR, hit)).toString('base64')}`;
-        }
-        const gen = logoGen;
-        const img = await withLogoSlot(() => (SW.logos && gen === logoGen ? findLogo(site, hint) : null));
-        if (!SW.logos || gen !== logoGen) {
-          logoJobs.delete(id); // switched off (now or while waiting): asked again when it's back on
-          return null;
-        }
-        if (!img) {
-          console.log('[logo] none for', id);
-          fs.writeFileSync(path.join(LOGO_DIR, id + '.none'), '');
-          return null;
-        }
-        fs.writeFileSync(path.join(LOGO_DIR, `${id}.${LOGO_EXT[img.type] || 'png'}`), img.buf);
-        return `data:${img.type};base64,${img.buf.toString('base64')}`;
-      })()
-    );
-  }
-  return logoJobs.get(id);
+// Each company's icon ships with the app (assets/logos/, fetched once by `npx electron
+// tools/logos.mjs` when the app is built), so nothing is downloaded for them.
+const LOGO_DIR = path.join(__dirname, 'assets', 'logos');
+const LOGO_TYPE = { png: 'image/png', svg: 'image/svg+xml', ico: 'image/x-icon', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp' };
+const logoFiles = new Map(); // id -> file name
+try {
+  for (const f of fs.readdirSync(LOGO_DIR)) logoFiles.set(f.slice(0, f.lastIndexOf('.')), f);
+} catch {}
+ipcMain.handle('net:logo', (_e, id) => {
+  const f = typeof id === 'string' && logoFiles.get(id);
+  if (!f) return null;
+  const type = LOGO_TYPE[f.slice(f.lastIndexOf('.') + 1)];
+  return type ? `data:${type};base64,${fs.readFileSync(path.join(LOGO_DIR, f)).toString('base64')}` : null;
 });
+// Older versions downloaded the logos into the data folder: that copy is no longer used.
+fs.rm(path.join(app.getPath('userData'), 'logos'), { recursive: true, force: true }, () => {});
 
 ipcMain.handle('deck:config', () => ({ startUrl: START_URL, shot: SHOT }));
 
 // ---------------------------------------------------------------- the real network
 // Everything here runs locally: OS network config, tracert, netstat, reverse DNS.
 // Every command still running is known, so a switch turned off (or quitting) can stop it.
+// Each command is started from Windows' own folder by its full path, never looked up by name (which
+// would try the current folder first).
+const SYS32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+const EXE = { netstat: 'NETSTAT.EXE', tasklist: 'tasklist.exe', tracert: 'TRACERT.EXE', powershell: 'WindowsPowerShell\\v1.0\\powershell.exe' };
 const children = new Set();
 const run = (cmd, args, timeout = 20000) =>
   new Promise((res) => {
-    const child = execFile(cmd, args, { timeout, windowsHide: true, maxBuffer: 8 << 20 }, (_err, stdout) => {
+    const child = execFile(path.join(SYS32, EXE[cmd]), args, { timeout, windowsHide: true, maxBuffer: 8 << 20 }, (_err, stdout) => {
       children.delete(child);
       res(String(stdout || ''));
     });
@@ -784,7 +711,7 @@ function rdns(ip) {
       Promise.race([dns.reverse(ip).then((n) => n[0] || null).catch(() => null), sleep(2500).then(() => null)])
     );
   }
-  return rdnsCache.get(ip);
+  return rdnsCache.get(ip).then((n) => (SW.rdns ? n : null)); // an answer that lands after switching off is dropped
 }
 
 // The PC's network settings are read once (again after CONNECTIONS is switched back on); the names
@@ -793,7 +720,7 @@ let homeCfg = null;
 function homeInfo() {
   if (!SW.pc) return Promise.resolve({}); // switched off: nothing read about this PC's network
   homeCfg ||= (async () => {
-    const ps = await run('powershell.exe', [
+    const ps = await run('powershell', [
       '-NoProfile',
       '-NonInteractive',
       '-Command',
@@ -833,10 +760,15 @@ function stopTraces() {
   for (const t of tracing.keys()) routeCache.delete(t);
   tracing.clear();
 }
-function route(target) {
-  if (typeof target !== 'string' || target.length > 253 || !ROUTE_TARGET.test(target)) return Promise.resolve([]);
+const MAX_TRACES = 12; // tracerts at once; more wait for a later ask
+// `cachedOnly`: finished traces only, never a new tracert (redrawing after ADDRESS NAMES changes)
+function route(target, cachedOnly = false) {
+  if (typeof target !== 'string') return Promise.resolve([]);
+  target = target.replace(/^\[|\]$/g, ''); // an IPv6 site's address arrives in brackets
+  if (target.length > 253 || !ROUTE_TARGET.test(target)) return Promise.resolve([]);
   if (!SW.traces) return Promise.resolve([]); // switched off: no tracert
   if (!routeCache.has(target)) {
+    if (cachedOnly || tracing.size >= MAX_TRACES) return Promise.resolve([]);
     trimTo(routeCache, 300);
     const job = (async () => {
         const out = await run('tracert', ['-d', '-h', '18', '-w', '350', target], 90000);
@@ -868,7 +800,7 @@ function route(target) {
 // Forget what's stored: the cookie-jar summaries, and CYBERDECK's own browsing profile (cookies,
 // cache and site storage of every page jacked into), cleared now and its folder deleted at the next
 // start (see FORGET_MARK). The page in the hidden window is unloaded first. The city already built
-// stays on screen until the app closes; logos (public company icons) and settings are kept.
+// stays on screen until the app closes; settings are kept.
 ipcMain.handle('deck:forget', async () => {
   jackToken++; // a jack still loading is dropped
   clearTimeout(unloadTimer);
@@ -888,7 +820,7 @@ ipcMain.handle('deck:forget', async () => {
   return { summaries };
 });
 ipcMain.handle('net:home', async () => (await switchesArrived, homeInfo()));
-ipcMain.handle('net:route', async (_e, target) => (await switchesArrived, route(target)));
+ipcMain.handle('net:route', async (_e, target, cachedOnly) => (await switchesArrived, route(target, cachedOnly === true)));
 
 // Live TCP connections of the whole machine, grouped by remote address.
 let procNames = new Map();
@@ -898,6 +830,7 @@ async function pollConnections() {
   if (Date.now() - procStamp > 30000) {
     procStamp = Date.now();
     const tl = await run('tasklist', ['/fo', 'csv', '/nh'], 15000);
+    if (!SW.pc) return; // switched off while tasklist ran: no netstat after it
     const m = new Map();
     for (const line of tl.split(/\r?\n/)) {
       const cols = line.match(/"([^"]*)"/g);
@@ -991,12 +924,11 @@ app.whenReady().then(() => {
   const ses = session.fromPartition(PARTITION);
   ses.setUserAgent(ses.getUserAgent().replace(/\s(cyberdeck|Electron)\/\S+/g, ''));
   ses.on('will-download', (e) => e.preventDefault());
-  guardOwnRequests(ses);
   // Pages load in a hidden window, so nobody could see or answer a permission prompt: deny every
   // one (camera, microphone, location, notifications, MIDI, clipboard, USB/serial/HID devices…),
   // and answer "denied" when a page only checks, which also hides device names from it. Electron
-  // grants them all unless told otherwise. The logo fetcher's session gets the same.
-  for (const s of [ses, logoSession()]) {
+  // grants them all unless told otherwise. The app's own window gets the same (it needs none).
+  for (const s of [ses, session.defaultSession]) {
     s.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
     s.setPermissionCheckHandler(() => false);
     s.setDevicePermissionHandler(() => false);
@@ -1046,7 +978,8 @@ app.whenReady().then(() => {
 
   // Relay every request the browser makes (pages, scripts, images, trackers) to the renderer.
   // Sizes: the page window's requests get exact byte counts from Chromium (watchProbeBytes);
-  // anything else in this session (image fetches) uses its Content-Length.
+  // anything else in this session uses its Content-Length. (The app's own image downloads are
+  // added by net:image.)
   ses.webRequest.onCompleted({ urls: ['http://*/*', 'https://*/*'] }, (d) => {
     try {
       const r = { host: new URL(d.url).hostname, ip: d.ip || null, type: d.resourceType, cached: d.fromCache };

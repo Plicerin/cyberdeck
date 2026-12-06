@@ -8,6 +8,10 @@
 // process that asked (System/Execution ProcessID), with QueryName and, on 3008, QueryResults
 // (the addresses it got back), so live connections can be named after what was looked up.
 const { execFile } = require('child_process');
+const path = require('path');
+
+// commands by their full path in Windows' own folder, never looked up by name
+const SYS32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
 
 const LOG = 'Microsoft-Windows-DNS-Client/Operational';
 const POLL = 5000;
@@ -42,7 +46,7 @@ function stop() {
 }
 function run(args) {
   return new Promise((resolve) => {
-    track(execFile('wevtutil', args, { windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (err, out, errOut) => resolve({ err, out: String(out || ''), errOut: String(errOut || '') })));
+    track(execFile(path.join(SYS32, 'wevtutil.exe'), args, { windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (err, out, errOut) => resolve({ err, out: String(out || ''), errOut: String(errOut || '') })));
   });
 }
 
@@ -96,7 +100,8 @@ async function poll() {
   }
   if (status === 'switched off') checked = 0; // switched back on: check the log at once
   const g = gen;
-  if (Date.now() - checked > 60000 || status !== 'on') {
+  // whether the log is on: every minute while it is, every 30 s while it's off
+  if (Date.now() - checked > (status === 'on' ? 60000 : 30000) || status === 'starting') {
     checked = Date.now();
     const gl = await run(['gl', LOG]);
     if (g !== gen) return;
@@ -107,7 +112,8 @@ async function poll() {
     // only the newest event's number: what was looked up while the switch was off is never read
     const r = await run(['qe', LOG, '/q:*[System[(EventID=3006 or EventID=3008)]]', '/f:xml', '/rd:true', '/c:1']);
     if (g !== gen) return;
-    lastId = parse(r.out)[0]?.rec || lastId;
+    if (r.err && !r.out) return report(); // couldn't read it: try again, never falling back to the old events
+    lastId = parse(r.out)[0]?.rec || lastId; // an empty log has no gap to skip
     skipToNow = false;
     return report();
   }
@@ -135,7 +141,7 @@ async function namePids() {
   const missing = [...names.values()].some((n) => [...n.pids.keys()].some((p) => !pidNames.has(p)));
   if (!missing || Date.now() - tasklistAt < 5000) return;
   tasklistAt = Date.now();
-  const out = await new Promise((resolve) => track(execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true }, (_e, o) => resolve(String(o || '')))));
+  const out = await new Promise((resolve) => track(execFile(path.join(SYS32, 'tasklist.exe'), ['/fo', 'csv', '/nh'], { windowsHide: true }, (_e, o) => resolve(String(o || '')))));
   for (const line of out.split(/\r?\n/)) {
     const c = line.match(/"([^"]*)"/g);
     if (c && c.length > 1 && !pidNames.has(+c[1].slice(1, -1))) pidNames.set(+c[1].slice(1, -1), c[0].slice(1, -1).replace(/\.exe$/i, ''));
@@ -169,6 +175,7 @@ function nameFor(ip) {
 // the newest events already in the log.)
 function clear() {
   gen++;
+  stop(); // a wevtutil or tasklist still running is ended
   names.clear();
   byIp.clear();
   if (readOnce) skipToNow = true;
