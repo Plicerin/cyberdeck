@@ -136,6 +136,10 @@ body.has-target #crosshair { transform: translate(-50%, -50%) scale(1.45) rotate
 .g-row kbd:empty { display: none; }
 .g-state { width: 30px; text-align: right; font-weight: normal; color: var(--dim); }
 .g-row.on .g-state { color: #fff; text-shadow: 0 0 6px var(--gc); }
+.g-slider { cursor: default; }
+.g-slider .g-name { flex: none; width: 90px; }
+.g-slider input { flex: 1; min-width: 0; height: 14px; margin: 0; accent-color: var(--gc); cursor: pointer; }
+.g-slider .g-state { width: 38px; color: #fff; }
 .g-sum { margin: 6px 0 4px; color: var(--dim); font-size: 11px; }
 .g-log div { display: flex; gap: 8px; font-size: 11px; line-height: 1.55; white-space: nowrap; color: #bfeee6; }
 .g-log i { font-style: normal; color: var(--dim); }

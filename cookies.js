@@ -1,12 +1,14 @@
-// Who knows you: the cookie jars of this PC's Chromium browsers (Chrome, Edge, Brave, every
+// Who knows you: the cookie jars of this PC's browsers (Chrome, Edge, Brave and Firefox, every
 // profile) and of CYBERDECK's own session, read locally. Nothing is sent anywhere.
 //
 // Only each cookie's domain, name and dates are read; values (and their encrypted copies) are
-// never selected. A browser that is running keeps its jar locked, so it can't be read then: the
-// last summary read from each jar is kept in the app's data folder (cookie-scan/) and used until
+// never selected. Chrome, Edge and Brave lock their jar while running, so it can't be read then:
+// the last summary read from each jar is kept in the app's data folder (cookie-scan/) and used until
 // the next successful read. Delete that folder to forget them. Reading a jar means copying it
 // (the browser locks the original); the copy goes in cookie-scan/tmp/ and is deleted as soon as
-// it's read, and any copy a crash left behind is deleted at the next start.
+// it's read, and any copy a crash left behind is deleted at the next start. Firefox doesn't lock
+// its jar, so it can be read while running: its write-ahead log (cookies.sqlite-wal, where the
+// newest changes wait) is copied along with it, so the read includes them.
 //
 // Summary per source: for every registrable domain, how many cookies it holds, how many are
 // long-lived identifiers (persistent for 30+ days), when the oldest was set and when one was
@@ -18,11 +20,21 @@ const os = require('os');
 const path = require('path');
 
 const LOCAL = process.env.LOCALAPPDATA || '';
+const ROAMING = process.env.APPDATA || '';
 const BROWSERS = [
   { name: 'Chrome', dir: path.join(LOCAL, 'Google', 'Chrome', 'User Data') },
   { name: 'Edge', dir: path.join(LOCAL, 'Microsoft', 'Edge', 'User Data') },
   { name: 'Brave', dir: path.join(LOCAL, 'BraveSoftware', 'Brave-Browser', 'User Data') },
 ];
+// Firefox's profiles: the usual install, and the Microsoft Store one (which keeps them in its package)
+function firefoxDirs() {
+  const dirs = [path.join(ROAMING, 'Mozilla', 'Firefox', 'Profiles')];
+  try {
+    const pk = path.join(LOCAL, 'Packages');
+    for (const p of fs.readdirSync(pk)) if (/^Mozilla\.Firefox_/i.test(p)) dirs.push(path.join(pk, p, 'LocalCache', 'Roaming', 'Mozilla', 'Firefox', 'Profiles'));
+  } catch {}
+  return dirs;
+}
 // tracking-code cookies set on the visited site's own domain, by the company whose code it is
 const PIXELS = [
   [/^_ga(_|$)/, 'Google Analytics'],
@@ -76,28 +88,47 @@ function summarise(rows) {
   return { cookies: rows.length, domains, pixels };
 }
 
-function readJar(file) {
+// copy a jar (and, for Firefox, its write-ahead log) into tmpDir, read it with `sql`, delete the copies
+function readCopy(file, sql, withWal) {
   const { DatabaseSync } = require('node:sqlite');
   const tmp = path.join(tmpDir, `cyberdeck-jar-${process.pid}-${Date.now()}.db`);
-  fs.copyFileSync(file, tmp); // throws while the browser holds the jar
   try {
-    const db = new DatabaseSync(tmp, { readOnly: true });
-    // dates are microseconds since 1601; as seconds since 1970 (0 for a session cookie's expiry)
-    const rows = db
-      .prepare(
-        `SELECT host_key AS host, name,
-           creation_utc / 1000000 - 11644473600 AS c,
-           last_access_utc / 1000000 - 11644473600 AS a,
-           CASE WHEN expires_utc > 0 THEN expires_utc / 1000000 - 11644473600 ELSE 0 END AS e
-         FROM cookies`
-      )
-      .all();
+    fs.copyFileSync(file, tmp); // throws while the browser holds the jar
+    // the log holds the newest changes; the copy is opened writable so SQLite can apply them
+    if (withWal && fs.existsSync(file + '-wal')) fs.copyFileSync(file + '-wal', tmp + '-wal');
+    const db = new DatabaseSync(tmp, { readOnly: !withWal });
+    const rows = db.prepare(sql).all();
     db.close();
     return rows;
   } finally {
-    fs.rmSync(tmp, { force: true });
+    for (const f of [tmp, tmp + '-wal', tmp + '-shm', tmp + '-journal']) fs.rmSync(f, { force: true });
   }
 }
+
+// Chromium: dates are microseconds since 1601; as seconds since 1970 (0 for a session cookie's expiry)
+const readJar = (file) =>
+  readCopy(
+    file,
+    `SELECT host_key AS host, name,
+       creation_utc / 1000000 - 11644473600 AS c,
+       last_access_utc / 1000000 - 11644473600 AS a,
+       CASE WHEN expires_utc > 0 THEN expires_utc / 1000000 - 11644473600 ELSE 0 END AS e
+     FROM cookies`,
+    false
+  );
+
+// Firefox: created and last used are microseconds since 1970; expiry is seconds (milliseconds in
+// newer versions, told apart by size)
+const readFirefoxJar = (file) =>
+  readCopy(
+    file,
+    `SELECT host, name,
+       creationTime / 1000000 AS c,
+       lastAccessed / 1000000 AS a,
+       CASE WHEN expiry > 100000000000 THEN expiry / 1000 WHEN expiry > 0 THEN expiry ELSE 0 END AS e
+     FROM moz_cookies`,
+    true
+  );
 
 // delete jar copies a crash or a killed process left behind (here, and in the system temp folder
 // where older versions put them); a copy younger than a minute may still be being read
@@ -120,8 +151,9 @@ function cacheFile(key) {
   return path.join(cacheDir, key.replace(/[^\w.-]+/g, '_') + '.json');
 }
 
-function scanBrowsers() {
-  const out = [];
+// every jar on this PC: { key, browser, profile, file, read }
+function findJars() {
+  const jars = [];
   for (const b of BROWSERS) {
     let profiles = [];
     try {
@@ -130,22 +162,44 @@ function scanBrowsers() {
       continue; // not installed
     }
     for (const profile of profiles) {
-      const jar = [path.join(b.dir, profile, 'Network', 'Cookies'), path.join(b.dir, profile, 'Cookies')].find((f) => fs.existsSync(f));
-      if (!jar) continue;
-      const key = `${b.name} ${profile}`;
+      const file = [path.join(b.dir, profile, 'Network', 'Cookies'), path.join(b.dir, profile, 'Cookies')].find((f) => fs.existsSync(f));
+      if (file) jars.push({ key: `${b.name} ${profile}`, browser: b.name, profile, file, read: readJar });
+    }
+  }
+  // Firefox profile folders are named "<random>.<name>" (e.g. "x1y2z3.default-release")
+  for (const dir of firefoxDirs()) {
+    let profiles = [];
+    try {
+      profiles = fs.readdirSync(dir);
+    } catch {
+      continue; // not installed
+    }
+    for (const folder of profiles) {
+      const file = path.join(dir, folder, 'cookies.sqlite');
+      if (!fs.existsSync(file)) continue;
+      let profile = folder.replace(/^[^.]*\./, '') || folder;
+      if (jars.some((j) => j.key === `Firefox ${profile}`)) profile = folder;
+      jars.push({ key: `Firefox ${profile}`, browser: 'Firefox', profile, file, read: readFirefoxJar });
+    }
+  }
+  return jars;
+}
+
+function scanBrowsers() {
+  const out = [];
+  for (const { key, browser, profile, file, read } of findJars()) {
+    try {
+      const s = { key, browser, profile, status: 'read', at: Date.now(), ...summarise(read(file)) };
+      fs.writeFileSync(cacheFile(key), JSON.stringify(s));
+      out.push(s);
+    } catch (e) {
+      let old = null;
       try {
-        const s = { key, browser: b.name, profile, status: 'read', at: Date.now(), ...summarise(readJar(jar)) };
-        fs.writeFileSync(cacheFile(key), JSON.stringify(s));
-        out.push(s);
-      } catch (e) {
-        let old = null;
-        try {
-          old = JSON.parse(fs.readFileSync(cacheFile(key), 'utf8'));
-        } catch {}
-        const locked = /EBUSY|EPERM|being used|resource busy/i.test(e.message);
-        if (!locked) console.log('[cookies]', key, e.message);
-        out.push(old ? { ...old, status: locked ? 'locked, earlier read' : 'unreadable, earlier read' } : { key, browser: b.name, profile, status: locked ? 'locked (close it and press K)' : 'unreadable', at: 0, cookies: 0, domains: {}, pixels: {} });
-      }
+        old = JSON.parse(fs.readFileSync(cacheFile(key), 'utf8'));
+      } catch {}
+      const locked = /EBUSY|EPERM|being used|resource busy/i.test(e.message);
+      if (!locked) console.log('[cookies]', key, e.message);
+      out.push(old ? { ...old, status: locked ? 'locked, earlier read' : 'unreadable, earlier read' } : { key, browser, profile, status: locked ? 'locked (close it and press K)' : 'unreadable', at: 0, cookies: 0, domains: {}, pixels: {} });
     }
   }
   return out;

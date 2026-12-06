@@ -60,22 +60,24 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const cyber = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, glitch: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, glitch: { value: 0 }, amount: { value: 1 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float time; uniform float glitch; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float time; uniform float glitch; uniform float amount; varying vec2 vUv;
     float rnd(vec2 c){ return fract(sin(dot(c, vec2(12.9898,78.233))) * 43758.5453); }
     void main(){
+      // amount (the GLITCH slider, 0..1) scales the tearing, colour fringes, scanlines and grain
       vec2 uv = vUv;
+      float g = glitch * amount;
       float row = floor(uv.y * 48.0);
-      float band = step(0.9 - glitch * 0.5, rnd(vec2(row, floor(time * 24.0))));
-      uv.x += (rnd(vec2(row, time)) - 0.5) * 0.09 * glitch * band;
+      float band = step(0.9 - g * 0.5, rnd(vec2(row, floor(time * 24.0))));
+      uv.x += (rnd(vec2(row, time)) - 0.5) * 0.09 * g * band;
       vec2 d = uv - 0.5;
-      float ca = 0.0016 + 0.014 * glitch;
+      float ca = (0.0016 + 0.014 * glitch) * amount;
       vec3 col = vec3(texture2D(tDiffuse, uv + d * ca).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - d * ca).b);
-      col *= 0.93 + 0.07 * sin(gl_FragCoord.y * 1.7);
+      col *= 0.93 + 0.07 * amount * sin(gl_FragCoord.y * 1.7);
       col *= 1.0 - dot(d, d) * 0.85;
-      col += (rnd(uv * (time + 1.0)) - 0.5) * (0.025 + glitch * 0.12);
+      col += (rnd(uv * (time + 1.0)) - 0.5) * (0.025 + glitch * 0.12) * amount;
       gl_FragColor = vec4(col, 1.0);
     }`,
 });
@@ -104,6 +106,17 @@ function setFov(h) {
   hud.status(`FIELD OF VIEW ${across}° across · - narrower · = wider · 0 default`);
 }
 applyFov();
+
+// GLITCH slider (TOOLS on the gizmo): 0-100% of the screen effects, remembered like the field of view
+const GLITCH_KEY = 'cyberdeck.glitch';
+let glitchAmount = Math.min(100, Math.max(0, +(localStorage.getItem(GLITCH_KEY) ?? 100)));
+function setGlitchAmount(v) {
+  glitchAmount = Math.min(100, Math.max(0, Math.round(v)));
+  if (glitchAmount === 100) localStorage.removeItem(GLITCH_KEY);
+  else localStorage.setItem(GLITCH_KEY, String(glitchAmount));
+  cyber.uniforms.amount.value = glitchAmount / 100;
+}
+cyber.uniforms.amount.value = glitchAmount / 100;
 
 addEventListener('resize', () => {
   applyFov();
@@ -240,7 +253,7 @@ const SWITCH_KEY = 'cyberdeck.switches';
 const SWITCHES = [
   { id: 'pc', name: 'CONNECTIONS ON THIS PC', where: 'THIS PC', what: "Every program's live internet connections and the programs' names, this PC's network settings and its total bytes in and out (netstat, tasklist, Get-NetIPConfiguration)." },
   { id: 'lookups', name: 'PROGRAM LOOKUPS', where: 'THIS PC', what: "The domain names every program on this PC looks up (other accounts' too), from Windows' DNS Client log, starting with about 1,500 already in it; tasklist names the programs. Windows keeps that log off until you turn it on with an admin command (see the README)." },
-  { id: 'cookies', name: 'COOKIE JARS', where: 'THIS PC', what: 'Which companies hold cookies on you in Chrome, Edge and Brave: each cookie\'s domain, name and dates, never its value.' },
+  { id: 'cookies', name: 'COOKIE JARS', where: 'THIS PC', what: 'Which companies hold cookies on you in Chrome, Edge, Brave and Firefox: each cookie\'s domain, name and dates, never its value.' },
   { id: 'rdns', name: 'ADDRESS NAMES', where: 'GOES OUT', what: 'Asks your DNS server for the name of every address your programs connect to, and of your router, your DNS servers and each router on a traced route. Your DNS server sees that list.' },
   { id: 'traces', name: 'ROUTE TRACES', where: 'GOES OUT', what: 'A tracert to 1.1.1.1 and to each site you visit. Every router on the way sees the packets.' },
   { id: 'routes', name: 'LIVE ROUTING FEED', where: 'GOES OUT', key: 'B', what: "The internet's routing changes as they happen, from RIPE NCC's RIS Live (about 25 KB/s)." },
@@ -400,6 +413,22 @@ function gRow(name, key, act, isOn = null) {
   upd();
   return { node: row, upd };
 }
+// a slider line of a panel: a name, the range and its value
+function gSlider(name, get, set, fmt) {
+  const row = mk('label', 'g-row g-slider');
+  const input = mk('input');
+  Object.assign(input, { type: 'range', min: 0, max: 100, step: 1 });
+  const val = mk('b', 'g-state');
+  row.append(mk('span', 'g-name', name), input, val);
+  const upd = () => {
+    if (document.activeElement !== input) input.value = get();
+    val.textContent = fmt(get());
+  };
+  input.addEventListener('input', () => (set(+input.value), upd()));
+  input.addEventListener('change', () => input.blur()); // keys go back to flying
+  upd();
+  return { node: row, upd };
+}
 const gClock = (ms) => new Date(ms).toTimeString().slice(0, 8);
 const G_PANELS = {
   feeds() {
@@ -461,6 +490,7 @@ const G_PANELS = {
       gRow('FORGET STORED DATA (PRESS TWICE)', '', () => forgetStored()),
       gRow('FIELD OF VIEW NARROWER', '-', () => setFov(hfov - 5)),
       gRow('FIELD OF VIEW WIDER', '=', () => setFov(hfov + 5)),
+      gSlider('GLITCH', () => glitchAmount, setGlitchAmount, (v) => (v ? `${v}%` : 'OFF')),
       gRow('FULL SCREEN', 'F11', () => window.deck.fullscreen()),
       gRow('CONTROLS', 'H', () => ($('help').hidden = !$('help').hidden), () => !$('help').hidden),
     ];
