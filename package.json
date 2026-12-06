@@ -7,9 +7,11 @@
   "scripts": {
     "build": "esbuild src/renderer.js --bundle --format=esm --outfile=dist/renderer.js --sourcemap",
     "start": "npm run build && electron .",
-    "shot": "npm run build && electron . --shot"
+    "shot": "npm run build && electron . --shot",
+    "package": "npm run build && node tools/package.mjs"
   },
   "devDependencies": {
+    "@electron/packager": "^20.3.1",
     "electron": "^45.5.0",
     "esbuild": "^0.28.2"
   },

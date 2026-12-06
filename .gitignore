@@ -4,3 +4,4 @@ shots/
 # rebuilt from the DB-IP table by `node tools/geo.mjs`
 data/geo/city-index.bin
 data/geo/cities.tsv
+release/

@@ -2,6 +2,8 @@
 
 A desktop browser that turns the live web into a 3D data city you fly through, in the spirit of the cyberspace scenes in *Johnny Mnemonic* (1995).
 
+**Project page:** https://plicerin.github.io/cyberdeck/ · **Download:** a portable Windows build (64-bit zip, no installer) is on the [latest release](https://github.com/Plicerin/cyberdeck/releases/latest). It isn't code-signed, so Windows SmartScreen warns the first time you run it. Read the next section before you do.
+
 ## What CYBERDECK does on your computer (read this first)
 
 CYBERDECK draws your real network: your connections, the programs holding them, the companies with cookies on you. To do that it reads a lot from this PC and sends some things out. This section lists all of it.
@@ -84,6 +86,8 @@ npm start
 ```
 
 `node tools/geo.mjs` builds the server-location index from the DB-IP table in `data/geo/`, once, on this PC (the index is too big to keep in git).
+
+`npm run package` builds the portable Windows release into `release/` (`CYBERDECK-<version>-win-x64.zip`: unzip anywhere and run `CYBERDECK.exe`). It holds only what the app reads at run time; the build-time data, tools and docs stay out.
 
 The company logos in `assets/logos/` were fetched once with `npx electron tools/logos.mjs`, which takes each company's icon from its own home page through Electron's browser engine (cookies kept in memory only). Run it again to fetch missing ones, or with company ids from `src/corps.js` to refetch those. The app itself never downloads them.
 

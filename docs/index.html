@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CYBERDECK: the live web, as a city of data</title>
+<meta name="description" content="A desktop browser that turns the live web into a 3D city of data you fly through, inspired by the cyberspace of Johnny Mnemonic (1995).">
+<meta property="og:title" content="CYBERDECK">
+<meta property="og:description" content="The live web, as a city of data. Jack in.">
+<meta property="og:image" content="https://plicerin.github.io/cyberdeck/img/hero.jpg">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="img/favicon.png">
+<style>
+  :root {
+    --cyan: #5ff;
+    --mag: #f5d;
+    --amber: #ffb347;
+    --ice: #ff4a3a;
+    --lilac: #c9a6ff;
+    --text: #cfeff5;
+    --muted: #8fb9c4;
+    --dim: #3a8a9a;
+    --panel: rgba(0, 14, 22, 0.82);
+    --line: rgba(85, 255, 255, 0.16);
+    --font: "Cascadia Mono", "Cascadia Code", Consolas, "SFMono-Regular", Menlo, "Courier New", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: #000;
+    color: var(--text);
+    font: 15px/1.65 var(--font);
+    overflow-x: hidden;
+  }
+  /* faint scanlines over everything, as on the deck */
+  body::after {
+    content: "";
+    position: fixed; inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, 0.18) 2px 3px);
+    z-index: 50;
+  }
+  a { color: var(--cyan); text-decoration: none; border-bottom: 1px solid rgba(85, 255, 255, 0.35); }
+  a:hover { color: #fff; border-bottom-color: #fff; text-shadow: 0 0 8px var(--cyan); }
+  :focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
+  b, strong { color: #fff; font-weight: 600; }
+  code { color: var(--amber); font: inherit; font-size: 0.95em; }
+  .wrap { width: min(1120px, 100% - 40px); margin: 0 auto; }
+
+  /* ---------- top bar ---------- */
+  .bar {
+    position: fixed; top: 0; left: 0; right: 0;
+    display: flex; align-items: center; gap: 22px;
+    padding: 12px 22px;
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0));
+    z-index: 40;
+    font-size: 12px; letter-spacing: 0.18em;
+    transition: background 0.3s, border-color 0.3s;
+    border-bottom: 1px solid transparent;
+  }
+  .bar.solid { background: rgba(0, 7, 12, 0.94); border-bottom-color: var(--line); }
+  .bar .brand { color: #fff; letter-spacing: 0.35em; border: 0; }
+  .bar .brand span { color: var(--dim); letter-spacing: 0.1em; }
+  .bar nav { margin-left: auto; display: flex; gap: 20px; }
+  .bar nav a { border: 0; color: var(--muted); }
+  .bar nav a:hover { color: var(--cyan); }
+
+  /* ---------- hero ---------- */
+  .hero {
+    position: relative;
+    min-height: 100vh;
+    display: grid; place-items: center;
+    grid-template-columns: minmax(0, 1fr);
+    text-align: center;
+    overflow: hidden;
+    isolation: isolate;
+  }
+  .hero img.bg {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    z-index: -2;
+    transform: scale(1.06);
+    animation: drift 30s ease-in-out infinite alternate;
+  }
+  .hero::before {
+    content: ""; position: absolute; inset: 0; z-index: -1;
+    background:
+      radial-gradient(ellipse at center, rgba(0, 0, 0, 0.15) 0%, rgba(0, 0, 0, 0.72) 70%),
+      linear-gradient(to bottom, rgba(0, 0, 0, 0.2) 60%, #000 100%);
+  }
+  @keyframes drift { from { transform: scale(1.06) translate(0, 0); } to { transform: scale(1.12) translate(-1.2%, -1.5%); } }
+  .hero-inner { padding: 120px 20px 80px; min-width: 0; max-width: 100%; }
+  .jack {
+    display: inline-flex; gap: 12px; align-items: center;
+    padding: 9px 18px;
+    border: 1px solid rgba(85, 255, 255, 0.35);
+    background: rgba(0, 10, 18, 0.7);
+    font-size: 13px;
+    margin-bottom: 38px;
+    max-width: 100%;
+  }
+  .jack .k { color: var(--mag); letter-spacing: 0.25em; }
+  .jack .u { color: #fff; white-space: nowrap; overflow: hidden; min-width: 0; }
+  .jack .k { white-space: nowrap; }
+  .jack .u::after { content: "▌"; color: var(--cyan); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  h1 {
+    margin: 0;
+    font-size: clamp(44px, 10vw, 118px);
+    font-weight: 600;
+    letter-spacing: 0.32em;
+    margin-right: -0.32em; /* letter-spacing trails the last letter */
+    color: #eaffff;
+    text-shadow: 0 0 18px rgba(85, 255, 255, 0.8), 0 0 60px rgba(85, 255, 255, 0.45);
+  }
+  .tag {
+    margin: 14px 0 0;
+    font-size: clamp(15px, 2.4vw, 22px);
+    letter-spacing: 0.22em;
+    color: var(--cyan);
+  }
+  .sub { max-width: 640px; margin: 26px auto 0; color: var(--text); }
+  .cta { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin-top: 38px; }
+  .btn {
+    display: inline-block;
+    padding: 14px 26px;
+    border: 1px solid var(--cyan);
+    background: rgba(0, 30, 40, 0.75);
+    color: #eaffff;
+    letter-spacing: 0.2em;
+    font-size: 13px;
+    box-shadow: 0 0 22px rgba(85, 255, 255, 0.28), inset 0 0 18px rgba(85, 255, 255, 0.12);
+    transition: box-shadow 0.2s, background 0.2s;
+  }
+  .btn:hover { border-bottom-color: var(--cyan); background: rgba(0, 60, 70, 0.85); box-shadow: 0 0 34px rgba(85, 255, 255, 0.55), inset 0 0 22px rgba(85, 255, 255, 0.2); }
+  .btn.alt { border-color: var(--mag); box-shadow: 0 0 22px rgba(255, 85, 221, 0.22), inset 0 0 18px rgba(255, 85, 221, 0.1); }
+  .btn.alt:hover { border-bottom-color: var(--mag); background: rgba(60, 0, 50, 0.7); box-shadow: 0 0 34px rgba(255, 85, 221, 0.5); text-shadow: 0 0 8px var(--mag); }
+  .fine { margin-top: 16px; font-size: 12px; color: var(--muted); }
+
+  /* ---------- sections ---------- */
+  section { padding: 110px 0 30px; }
+  .eyebrow { font-size: 12px; letter-spacing: 0.35em; color: var(--mag); margin: 0 0 12px; }
+  h2 {
+    margin: 0 0 26px;
+    font-size: clamp(26px, 4vw, 40px);
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    color: #fff;
+    text-shadow: 0 0 16px rgba(85, 255, 255, 0.45);
+  }
+  h3 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.2em; color: var(--cyan); font-weight: 600; }
+  p { margin: 0 0 16px; max-width: 74ch; }
+  .lede { font-size: 17px; color: #e6fbff; }
+  .split { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 48px; align-items: center; }
+  .split.rev > :first-child { order: 2; }
+
+  figure { margin: 0; }
+  .shot {
+    position: relative;
+    border: 1px solid rgba(85, 255, 255, 0.35);
+    box-shadow: 0 0 40px rgba(85, 255, 255, 0.16);
+    background: #000;
+  }
+  .shot img { display: block; width: 100%; height: auto; }
+  .shot::before, .shot::after {
+    content: ""; position: absolute; width: 18px; height: 18px; border: 2px solid var(--cyan); pointer-events: none;
+  }
+  .shot::before { top: -6px; left: -6px; border-right: 0; border-bottom: 0; }
+  .shot::after { bottom: -6px; right: -6px; border-left: 0; border-top: 0; }
+  figcaption { margin-top: 12px; font-size: 12px; color: var(--muted); letter-spacing: 0.04em; }
+  .wide { margin-top: 44px; }
+
+  /* the quote block about the film */
+  .memory {
+    border-left: 3px solid var(--mag);
+    padding: 6px 0 6px 22px;
+    margin: 30px 0;
+    color: #f3d9ef;
+  }
+
+  /* legend: what each shape is */
+  .legend { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  .legend li { display: grid; grid-template-columns: 14px 1fr; gap: 14px; align-items: start; }
+  .legend i { width: 12px; height: 12px; margin-top: 6px; border: 2px solid var(--c, var(--cyan)); box-shadow: 0 0 8px var(--c, var(--cyan)); }
+
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 36px; }
+  .card {
+    padding: 20px 20px 18px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-top: 2px solid var(--c, var(--cyan));
+  }
+  .card h3 { color: var(--c, var(--cyan)); }
+  .card p { font-size: 13.5px; color: var(--muted); margin: 0; }
+  .card p b { color: var(--text); }
+
+  /* the stack, as a layered diagram */
+  .stack { display: grid; gap: 10px; margin-top: 34px; }
+  .layer {
+    display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 22px;
+    padding: 16px 20px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--c, var(--cyan));
+  }
+  .layer .name { color: var(--c, var(--cyan)); letter-spacing: 0.14em; font-size: 13px; }
+  .layer .name small { display: block; color: var(--dim); letter-spacing: 0.06em; margin-top: 4px; }
+  .layer p { margin: 0; font-size: 13.5px; color: var(--muted); max-width: none; }
+  .layer p b { color: var(--text); }
+
+  .checks { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 12px; }
+  .checks li { padding-left: 26px; position: relative; }
+  .checks li::before { content: "▸"; position: absolute; left: 4px; color: var(--amber); }
+
+  .terminal {
+    background: #01080c;
+    border: 1px solid var(--line);
+    padding: 18px 20px;
+    font-size: 13.5px;
+    overflow-x: auto;
+    white-space: pre;
+    color: #bfeee6;
+    margin: 0 0 18px;
+  }
+  .terminal .p { color: var(--dim); user-select: none; }
+  .warn {
+    border: 1px solid rgba(255, 179, 71, 0.45);
+    background: rgba(40, 24, 0, 0.45);
+    padding: 16px 20px;
+    margin: 22px 0;
+    font-size: 13.5px;
+  }
+  .warn b { color: var(--amber); }
+
+  .credits { font-size: 13px; color: var(--muted); columns: 2; column-gap: 40px; padding-left: 18px; margin: 0; }
+  .credits li { margin-bottom: 8px; break-inside: avoid; }
+
+  footer { padding: 70px 0 60px; margin-top: 60px; border-top: 1px solid var(--line); font-size: 12px; color: var(--dim); }
+  footer p { max-width: none; }
+
+  .reveal { opacity: 0; transform: translateY(24px); transition: opacity 0.8s ease, transform 0.8s ease; }
+  .reveal.in { opacity: 1; transform: none; }
+
+  @media (max-width: 880px) {
+    .split, .grid { grid-template-columns: minmax(0, 1fr); }
+    .split.rev > :first-child { order: 0; }
+    .layer { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .credits { columns: 1; }
+    .bar nav { display: none; }
+  }
+  @media (max-width: 600px) {
+    h1 { font-size: 11.5vw; letter-spacing: 0.16em; margin-right: -0.16em; }
+    .tag { letter-spacing: 0.1em; }
+    .jack { font-size: 12px; padding: 8px 12px; }
+    .bar .brand span { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hero img.bg { animation: none; }
+    .jack .u::after { animation: none; }
+    .reveal { opacity: 1; transform: none; transition: none; }
+    html { scroll-behavior: auto; }
+  }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <a class="brand" href="#top">CYBERDECK <span>// data-city browser</span></a>
+  <nav>
+    <a href="#inspiration">INSPIRATION</a>
+    <a href="#city">THE CITY</a>
+    <a href="#built">HOW IT'S BUILT</a>
+    <a href="#honest">YOUR PC</a>
+    <a href="#download">DOWNLOAD</a>
+  </nav>
+</header>
+
+<main id="top">
+  <div class="hero">
+    <img class="bg" src="img/hero.jpg" alt="" width="1920" height="962">
+    <div class="hero-inner">
+      <div class="jack" aria-hidden="true"><span class="k">JACK IN »</span><span class="u" id="typed">https://en.wikipedia.org/wiki/Cyberspace</span></div>
+      <h1>CYBERDECK</h1>
+      <p class="tag">the live web, as a city of data</p>
+      <p class="sub">A desktop browser for Windows that loads real web pages and builds each one as a district in a glowing wireframe city, then wires that city to your actual network: your connections, the companies behind them, and the internet's own routing as it changes.</p>
+      <div class="cta">
+        <a class="btn" href="https://github.com/Plicerin/cyberdeck/releases/latest/download/CYBERDECK-0.1.0-win-x64.zip">DOWNLOAD v0.1.0 · WINDOWS</a>
+        <a class="btn alt" href="https://github.com/Plicerin/cyberdeck">SOURCE ON GITHUB</a>
+      </div>
+      <p class="fine">Windows 10/11, 64-bit · portable zip, no installer · free · <a href="#download">read this before running it</a></p>
+    </div>
+  </div>
+
+  <!-- ===================================================== -->
+  <section id="inspiration" class="wrap reveal">
+    <p class="eyebrow">01 · THE DREAM OF 1995</p>
+    <h2>Cyberspace, the way the movies promised</h2>
+    <div class="split">
+      <div>
+        <p class="lede">William Gibson coined the word <i>cyberspace</i> in the early 1980s and, in <i>Neuromancer</i>, called it a "consensual hallucination": the world's data given shape as light and architecture. In 1995 <i>Johnny Mnemonic</i>, adapted by Gibson from his own short story, put a version of it on screen.</p>
+        <p>In the film's net sequences, Johnny pulls on a headset and gloves and flies into a city made of data. Corporations stand as vast glowing structures marked with their logos. Information is solid: you reach out, grab it, pull it apart and pass through it. Nobody types a URL. You go places.</p>
+        <p>Real browsers went the other way: flat rectangles of text, with the machinery hidden. CYBERDECK takes the 1995 picture literally and asks what that city would look like if it were built from the <b>real</b> web, live, as you browse.</p>
+      </div>
+      <div class="memory">
+        <p>The deck borrows that vocabulary on purpose:</p>
+        <ul class="checks" style="margin-top:8px">
+          <li>You <b>jack in</b> to a page; it rises as a district you fly into.</li>
+          <li>Corporations are <b>skyscrapers</b> wearing their logos, tallest downtown.</li>
+          <li>Third-party trackers wrap the page in a red <b>ICE</b> lattice.</li>
+          <li>Text is something you <b>grab</b>: click a block and it becomes a floating panel.</li>
+          <li>The tools live on a floating metal <b>pyramid</b>, a deck you turn by hand.</li>
+        </ul>
+        <p style="margin-top:18px;font-size:12px;color:var(--muted)">CYBERDECK is a fan's homage. It isn't affiliated with the film or its makers, and it uses no imagery from it.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== -->
+  <section id="city" class="wrap reveal">
+    <p class="eyebrow">02 · WHAT YOU'RE LOOKING AT</p>
+    <h2>Every shape is a real thing</h2>
+    <div class="split">
+      <figure class="shot"><img src="img/downtown.jpg" alt="Downtown: glowing wireframe skyscrapers, each topped with a company's logo, with a magenta flow arc and a panel describing Alphabet / Google" width="1600" height="889" loading="lazy"></figure>
+      <div>
+        <p>Nothing in the city is decoration. When you jack into a page, a hidden browser loads it and the deck reads its structure:</p>
+        <ul class="legend">
+          <li><i style="--c:#5ff"></i><span><b>Tower</b>: the site, one floor per heading, its title on the roof</span></li>
+          <li><i style="--c:#fff"></i><span><b>Orbiting blocks</b>: its paragraphs, circling their section</span></li>
+          <li><i style="--c:#4aa8ff"></i><span><b>Buildings</b>: links within the site, on a spiral round the tower</span></li>
+          <li><i style="--c:#f5d"></i><span><b>Pylons</b>: links to other sites, one per domain</span></li>
+          <li><i style="--c:#ff4a3a"></i><span><b>Red lattice (ICE)</b>: third-party hosts the page contacted</span></li>
+          <li><i style="--c:#ffaa33"></i><span><b>Packets</b>: every real request, flying computer → router → ISP → owner and back</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card" style="--c:#8fb8ff"><h3>DOWNTOWN</h3><p>One skyscraper per corporation, sized by company value, its own logo spinning on the roof. Each one <b>lights up as your traffic reaches it</b>, with tickers and floating screens listing the programs and hosts involved.</p></div>
+      <div class="card" style="--c:#7fd6ff"><h3>THE SKYLINE</h3><p>The internet's <b>top 20,000 sites</b> (the Tranco ranking) as a city of boxes, domes, ziggurats and needles, grouped by owner. A site your PC touches comes alive on its own lot.</p></div>
+      <div class="card" style="--c:#ffb347"><h3>STREET TRAFFIC</h3><p>Networks that connect directly are joined by <b>roads</b>, with cars running both ways, faster where there are more links, from public data on how networks interconnect.</p></div>
+      <div class="card" style="--c:#7dff9a"><h3>LIVE ROUTING</h3><p>The internet's <b>BGP routing changes</b>, live from RIPE NCC's RIS Live: green sparks climb a tower when its networks announce routes, orange fall when routes are withdrawn, and a red beacon flags a withdrawal burst.</p></div>
+      <div class="card" style="--c:#c9a6ff"><h3>NEW CERTIFICATES</h3><p>Every public TLS certificate is logged the moment it's issued. The deck samples that <b>Certificate Transparency</b> stream: lilac flares off the companies that own the names, and seeds of light for brand-new domains.</p></div>
+      <div class="card" style="--c:#5ff"><h3>UNDER THE GLASS</h3><p>Beneath the city's glass floor glows a map of the world's <b>undersea cables</b>, about 700 of them, with gold clouds above the biggest internet exchanges. Servers are pinned to their real cities, coloured by round-trip time.</p></div>
+      <div class="card" style="--c:#66ffff"><h3>SECURITY WALLS</h3><p>Every building you connect to gets a wall coloured by its <b>encryption</b>: doubled for post-quantum TLS 1.3, flickering orange for a weak cipher or an expiring certificate, broken red for a rejected one. Cracks show unencrypted or failed requests.</p></div>
+      <div class="card" style="--c:#ff6d95"><h3>WHO KNOWS YOU</h3><p>Crimson tags cling to every company holding long-lived <b>identifier cookies</b> on you in Chrome, Edge or Brave. Only each cookie's domain, name and dates are read, never its value, and nothing leaves your PC.</p></div>
+      <div class="card" style="--c:#ffaa33"><h3>THE HOME BLOCK</h3><p>Your computer, DNS, router and ISP, from Windows' own network settings and a route trace, with the whole PC's live throughput streaming between them and <b>searchlights</b> on buildings that hold live connections.</p></div>
+    </div>
+
+    <figure class="wide">
+      <div class="shot"><img src="img/log.jpg" alt="The live request log: a wall of data beside the home block listing each request's time, type, status, size, host and owner" width="1600" height="889" loading="lazy"></div>
+      <figcaption>THE REQUEST LOG: every request the browser makes, one line each as it finishes, on a wall that turns to face you. Trackers run red, failures grey, unencrypted requests orange.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ===================================================== -->
+  <section id="built" class="wrap reveal">
+    <p class="eyebrow">03 · HOW IT'S BUILT</p>
+    <h2>A real browser, wearing a city</h2>
+    <p class="lede">CYBERDECK is an Electron app: Chromium does the browsing, and a Three.js scene draws everything Chromium and Windows report. There's no server and no account. Every map, ranking and lookup table ships inside the app and is read locally.</p>
+
+    <div class="stack">
+      <div class="layer" style="--c:#f5d">
+        <div class="name">THE PROBE<small>hidden Chromium window</small></div>
+        <p>Each page loads for real in a <b>hidden browser window</b>, driven over the Chrome DevTools Protocol. An extraction script reads headings, paragraphs, links and images from a <b>JavaScript world of its own</b>, so the page can't see or tamper with it. Chromium's own network events supply every request's size, timing, initiator and TLS details. Pages get no permissions, can't open dialogs, and are unloaded two minutes after their district is built.</p>
+      </div>
+      <div class="layer" style="--c:#5ff">
+        <div class="name">THE CITY<small>Three.js, WebGL</small></div>
+        <p>The 20,000 skyline buildings are drawn as <b>instanced meshes</b>, one batch per building shape, so a whole city stays cheap to draw. Glow, packets, sparks and the cable map are <b>custom shaders</b> on points and lines, and every label is canvas-rendered text. Bundled with <b>esbuild</b>; no framework.</p>
+      </div>
+      <div class="layer" style="--c:#ffaa33">
+        <div class="name">YOUR MACHINE<small>Windows' own tools</small></div>
+        <p>Connections come from <code>netstat</code>, program names from <code>tasklist</code>, network settings from <code>Get-NetIPConfiguration</code>, hops from <code>tracert</code>, and (if you turn it on yourself) program lookups from the Windows DNS Client log via <code>wevtutil</code>. Each runs from its fixed System32 path. No capture driver, no admin rights.</p>
+      </div>
+      <div class="layer" style="--c:#7dff9a">
+        <div class="name">LIVE FEEDS<small>optional, switchable</small></div>
+        <p>A WebSocket to <b>RIPE NCC RIS Live</b> for real-time BGP updates (~25 KB/s), and tiles from <b>Let's Encrypt's Sycamore</b> Certificate Transparency log (~12 KB/s), found through Chrome's public log list.</p>
+      </div>
+      <div class="layer" style="--c:#c9a6ff">
+        <div class="name">LOCAL ATLAS<small>bundled data</small></div>
+        <p>IP-to-network ownership (iptoasn.com), server cities (DB-IP City Lite), network interconnects and exchanges (CAIDA), undersea cables (TeleGeography), top sites (Tranco) and company ownership (DuckDuckGo Tracker Radar). All are compiled at build time into compact indexes and looked up on your PC. Your addresses are never sent to a lookup service.</p>
+      </div>
+      <div class="layer" style="--c:#8fb8ff">
+        <div class="name">HARDENING<small>red-teamed six times</small></div>
+        <p>The deck's own image downloads go through a <b>pinned downloader</b>: every address a name resolves to must be public, the connection goes to exactly the address that was checked, redirects are re-checked, and size and time limits apply while streaming. Company logos ship inside the app, so it never fetches them. Only one copy runs at a time.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== -->
+  <section id="honest" class="wrap reveal">
+    <p class="eyebrow">04 · YOUR PC, IN THE OPEN</p>
+    <h2>It tells you exactly what it touches</h2>
+    <div class="split rev">
+      <div>
+        <p>To draw your real network the deck has to read a lot from your PC. So it starts on a <b>systems check</b> that lists every source, says which ones stay on this PC and which ones go out, and lets you switch each one off before anything runs.</p>
+        <ul class="checks">
+          <li><b>Nothing runs until you jack in.</b> No program starts and nothing is read until you click.</li>
+          <li><b>Never asks for admin rights.</b> No UAC prompt, no installer, no service, nothing left running when you close it.</li>
+          <li><b>Doesn't scan your network.</b> No port scans, no packet capture, no device discovery. It sees only what Windows reports about this PC.</li>
+          <li><b>What it reads stays here.</b> Connections, programs and cookie metadata are drawn locally and never uploaded. What does go out is listed: the pages you visit, route traces, reverse-DNS names, and the two live feeds.</li>
+          <li><b>Forget stored data</b> from the TOOLS face: the cookie-jar summaries and the deck's own browsing profile, gone.</li>
+        </ul>
+        <p style="margin-top:20px">The <a href="https://github.com/Plicerin/cyberdeck#what-cyberdeck-does-on-your-computer-read-this-first">README</a> lists every file it reads, every command it runs and every byte it sends.</p>
+      </div>
+      <figure>
+        <div class="shot"><img src="img/boot.jpg" alt="The boot screen: a legend of the city's shapes and a systems check listing each data source with an ON switch and whether it stays on this PC or goes out" width="1476" height="905" loading="lazy"></div>
+        <figcaption>THE SYSTEMS CHECK: click any row to switch it off. Cyan rows stay on this PC; amber rows send something out.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ===================================================== -->
+  <section id="download" class="wrap reveal">
+    <p class="eyebrow">05 · JACK IN</p>
+    <h2>Download and run</h2>
+    <div class="split" style="align-items:start">
+      <div>
+        <h3>PORTABLE BUILD</h3>
+        <p>Download <a href="https://github.com/Plicerin/cyberdeck/releases/latest/download/CYBERDECK-0.1.0-win-x64.zip">CYBERDECK-0.1.0-win-x64.zip</a> (about 210 MB) from the <a href="https://github.com/Plicerin/cyberdeck/releases/latest">latest release</a>, unzip it anywhere and run <code>CYBERDECK.exe</code>. There's no installer, and nothing is written outside the folder except the app's own data in <code>%APPDATA%\cyberdeck</code>.</p>
+        <div class="warn"><b>WINDOWS WILL WARN YOU.</b> This build isn't code-signed, so SmartScreen shows "Windows protected your PC" the first time. Choose <b>More info → Run anyway</b> if you trust it, or build it yourself from source.</div>
+        <p style="font-size:13px;color:var(--muted)">Needs Windows 10 or 11, 64-bit, and a GPU that handles WebGL well. Program lookups need a Windows log you turn on yourself with one admin command; the README explains what that changes first.</p>
+      </div>
+      <div>
+        <h3>BUILD FROM SOURCE</h3>
+        <div class="terminal"><span class="p">&gt; </span>git clone https://github.com/Plicerin/cyberdeck
+<span class="p">&gt; </span>cd cyberdeck
+<span class="p">&gt; </span>npm install
+<span class="p">&gt; </span>node tools/geo.mjs       <span class="p"># builds the server-city index, once</span>
+<span class="p">&gt; </span>npm start
+<span class="p">&gt; </span>npm run package          <span class="p"># your own portable zip</span></div>
+        <h3 style="margin-top:22px">AT THE CONTROLS</h3>
+        <p style="font-size:13.5px;color:var(--muted)"><b>WASD</b> fly · <b>mouse</b> look · <b>click</b> to jack in or grab · <b>Enter</b> for any address or search · <b>Backspace</b> back · <b>F</b> overview · <b>Z / X</b> turn the deck · <b>H</b> help</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap reveal" style="padding-top:70px">
+    <p class="eyebrow">DATA</p>
+    <h2 style="font-size:24px">Built on open data</h2>
+    <ul class="credits">
+      <li>Server locations: <a href="https://db-ip.com">IP Geolocation by DB-IP</a>, CC BY 4.0</li>
+      <li>Network owners: <a href="https://iptoasn.com">iptoasn.com</a></li>
+      <li>Top sites: the <a href="https://tranco-list.eu">Tranco list</a> (Le Pochat et al., NDSS 2019)</li>
+      <li>Owners: <a href="https://github.com/duckduckgo/tracker-radar">DuckDuckGo Tracker Radar</a>, CC BY-NC-SA 4.0</li>
+      <li>Live routing: <a href="https://ris-live.ripe.net">RIPE NCC RIS Live</a></li>
+      <li>Certificates: Let's Encrypt's Sycamore CT log</li>
+      <li>Interconnects and exchanges: <a href="https://www.caida.org">CAIDA</a> AS Relationships and IXPs datasets</li>
+      <li>Undersea cables: <a href="https://www.submarinecablemap.com">TeleGeography Submarine Cable Map</a></li>
+      <li>Company logos are each company's own site icon and trademark, used only to label its building</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>CYBERDECK v0.1.0 · <a href="https://github.com/Plicerin/cyberdeck">github.com/Plicerin/cyberdeck</a></p>
+    <p><i>Johnny Mnemonic</i> is a 1995 film directed by Robert Longo from a story and screenplay by William Gibson. CYBERDECK is an independent homage, not affiliated with or endorsed by its makers.</p>
+  </div>
+</footer>
+
+<script>
+  // the top bar gets a solid backing once you leave the hero
+  const bar = document.querySelector('.bar');
+  const onScroll = () => bar.classList.toggle('solid', scrollY > 60);
+  addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  // sections fade up as they scroll in
+  const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && (e.target.classList.add('in'), io.unobserve(e.target))), { threshold: 0.12 });
+  document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
+
+  // the address bar retypes a few destinations, as the deck's own bar does
+  const typed = document.getElementById('typed');
+  const urls = ['https://en.wikipedia.org/wiki/Cyberspace', 'https://www.google.com', 'https://news.ycombinator.com', 'https://www.nasa.gov', 'https://www.reddit.com'];
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    let i = 0;
+    const type = (s, n = 0) => {
+      typed.textContent = s.slice(0, n);
+      if (n < s.length) return setTimeout(() => type(s, n + 1), 45 + Math.random() * 50);
+      setTimeout(() => type(urls[(i = (i + 1) % urls.length)]), 2600);
+    };
+    setTimeout(() => type(urls[(i = 1)]), 3200);
+  }
+</script>
+</body>
+</html>
