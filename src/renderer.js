@@ -760,14 +760,17 @@ document.addEventListener('mousemove', (e) => {
     yaw -= e.movementX * 0.0022;
     pitch = Math.max(-1.45, Math.min(1.45, pitch - e.movementY * 0.0022));
   }
-  mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
 });
-const mouse = new THREE.Vector2();
 
+// A click on the view while the mouse is free always captures it (mouse look); things are clicked
+// with the crosshair once it is. Chromium refuses a capture for about a second after Esc freed it.
+function captureMouse() {
+  Promise.resolve(canvas.requestPointerLock()).catch(() => hud.status('CLICK THE VIEW AGAIN TO CAPTURE THE MOUSE'));
+}
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0 || !$('boot').hidden) return;
-  if (target) act(target);
-  else if (!locked()) canvas.requestPointerLock();
+  if (!locked()) captureMouse();
+  else if (target) act(target);
 });
 document.addEventListener('pointerlockchange', () => document.body.classList.toggle('locked', locked()));
 
@@ -846,11 +849,12 @@ const ray = new THREE.Raycaster();
 ray.far = 800;
 ray.camera = camera;
 let target = null;
-let forceCenter = false; // debug: aim from screen center even when the mouse is free
+let forceCenter = false; // debug: aim with the crosshair even when the mouse is free
 
 function pickTarget() {
-  if (autopilot || !$('boot').hidden) return setTarget(null);
-  ray.setFromCamera(locked() || forceCenter ? new THREE.Vector2(0, 0) : mouse, camera);
+  // only the crosshair aims (a free mouse's click captures it rather than clicking a thing)
+  if (autopilot || !$('boot').hidden || !(locked() || forceCenter)) return setTarget(null);
+  ray.setFromCamera(new THREE.Vector2(0, 0), camera);
   const objs = fragments.map((f) => f.mesh);
   for (const d of districts) if (d.origin.distanceTo(camera.position) < 1300) objs.push(...d.targets);
   objs.push(...net.nearTargets);
@@ -1204,7 +1208,7 @@ function frame() {
     $('boot').classList.remove('settings');
     await startSystems();
     hud.status(`ESTABLISHING LINK » ${cfg.startUrl}`, 'busy');
-    if (!cfg.shot) canvas.requestPointerLock();
+    if (!cfg.shot) captureMouse();
     const d = await jack(cfg.startUrl, new THREE.Vector3(), null);
     window.deck.ready({ url: d?.data.url });
   };

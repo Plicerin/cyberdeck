@@ -26,14 +26,45 @@ const BROWSERS = [
   { name: 'Edge', dir: path.join(LOCAL, 'Microsoft', 'Edge', 'User Data') },
   { name: 'Brave', dir: path.join(LOCAL, 'BraveSoftware', 'Brave-Browser', 'User Data') },
 ];
-// Firefox's profiles: the usual install, and the Microsoft Store one (which keeps them in its package)
-function firefoxDirs() {
-  const dirs = [path.join(ROAMING, 'Mozilla', 'Firefox', 'Profiles')];
+// Firefox's folders: the usual install, and the Microsoft Store one (which keeps it in its package)
+function firefoxRoots() {
+  const roots = [path.join(ROAMING, 'Mozilla', 'Firefox')];
   try {
     const pk = path.join(LOCAL, 'Packages');
-    for (const p of fs.readdirSync(pk)) if (/^Mozilla\.Firefox_/i.test(p)) dirs.push(path.join(pk, p, 'LocalCache', 'Roaming', 'Mozilla', 'Firefox', 'Profiles'));
+    for (const p of fs.readdirSync(pk)) if (/^Mozilla\.Firefox_/i.test(p)) roots.push(path.join(pk, p, 'LocalCache', 'Roaming', 'Mozilla', 'Firefox'));
   } catch {}
-  return dirs;
+  return roots;
+}
+// Firefox's profiles under one root: { dir, name }. Each folder in Profiles/, and every profile
+// profiles.ini lists, which can be anywhere (one made at a custom path, or moved); only its
+// profile names and paths are read.
+function firefoxProfiles(root) {
+  const out = [];
+  try {
+    let cur = null;
+    for (const line of fs.readFileSync(path.join(root, 'profiles.ini'), 'utf8').split(/\r?\n/)) {
+      const sec = line.match(/^\s*\[(.*)\]\s*$/);
+      if (sec) {
+        cur = /^Profile\d+$/i.test(sec[1]) ? {} : null;
+        if (cur) out.push(cur);
+        continue;
+      }
+      const kv = cur && line.match(/^\s*(Name|Path|IsRelative)\s*=\s*(.*?)\s*$/i);
+      if (kv) cur[kv[1].toLowerCase()] = kv[2];
+    }
+  } catch {} // no profiles.ini: the Profiles folder alone
+  const listed = out
+    .filter((p) => p.path)
+    .map((p) => ({ dir: p.isrelative === '0' ? path.resolve(p.path) : path.resolve(root, p.path), name: p.name || '' }));
+  let folders = [];
+  try {
+    folders = fs.readdirSync(path.join(root, 'Profiles')).map((f) => ({ dir: path.join(root, 'Profiles', f), name: '' }));
+  } catch {}
+  const seen = new Set();
+  return [...listed, ...folders].filter((p) => {
+    const k = p.dir.toLowerCase();
+    return !seen.has(k) && seen.add(k);
+  });
 }
 // tracking-code cookies set on the visited site's own domain, by the company whose code it is
 const PIXELS = [
@@ -166,19 +197,16 @@ function findJars() {
       if (file) jars.push({ key: `${b.name} ${profile}`, browser: b.name, profile, file, read: readJar });
     }
   }
-  // Firefox profile folders are named "<random>.<name>" (e.g. "x1y2z3.default-release")
-  for (const dir of firefoxDirs()) {
-    let profiles = [];
-    try {
-      profiles = fs.readdirSync(dir);
-    } catch {
-      continue; // not installed
-    }
-    for (const folder of profiles) {
-      const file = path.join(dir, folder, 'cookies.sqlite');
+  // a Firefox profile goes by its name in profiles.ini, else by its folder's, which is
+  // "<random>.<name>" (e.g. "x1y2z3.default-release")
+  for (const root of firefoxRoots()) {
+    for (const { dir, name } of firefoxProfiles(root)) {
+      const file = path.join(dir, 'cookies.sqlite');
       if (!fs.existsSync(file)) continue;
-      let profile = folder.replace(/^[^.]*\./, '') || folder;
+      const folder = path.basename(dir);
+      let profile = name || folder.replace(/^[^.]*\./, '') || folder;
       if (jars.some((j) => j.key === `Firefox ${profile}`)) profile = folder;
+      if (jars.some((j) => j.key === `Firefox ${profile}`)) profile = dir;
       jars.push({ key: `Firefox ${profile}`, browser: 'Firefox', profile, file, read: readFirefoxJar });
     }
   }
