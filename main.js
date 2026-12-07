@@ -927,9 +927,10 @@ app.whenReady().then(() => {
   // Pages load in a hidden window, so nobody could see or answer a permission prompt: deny every
   // one (camera, microphone, location, notifications, MIDI, clipboard, USB/serial/HID devices…),
   // and answer "denied" when a page only checks, which also hides device names from it. Electron
-  // grants them all unless told otherwise. The app's own window gets the same (it needs none).
+  // grants them all unless told otherwise. The app's own window gets the same, except the one it
+  // needs: capturing the mouse for mouse look (Electron asks this as the "pointerLock" permission).
   for (const s of [ses, session.defaultSession]) {
-    s.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+    s.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'pointerLock' && !!win && wc === win.webContents));
     s.setPermissionCheckHandler(() => false);
     s.setDevicePermissionHandler(() => false);
   }

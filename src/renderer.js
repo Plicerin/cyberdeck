@@ -763,16 +763,23 @@ document.addEventListener('mousemove', (e) => {
 });
 
 // A click on the view while the mouse is free always captures it (mouse look); things are clicked
-// with the crosshair once it is. Chromium refuses a capture for about a second after Esc freed it.
+// with the crosshair once it is. Chromium refuses a capture for about a second after Esc freed it;
+// its reason is shown, so a capture that keeps failing can be told apart.
 function captureMouse() {
-  Promise.resolve(canvas.requestPointerLock()).catch(() => hud.status('CLICK THE VIEW AGAIN TO CAPTURE THE MOUSE'));
+  Promise.resolve(canvas.requestPointerLock()).catch((e) => {
+    console.log('[mouse] capture refused:', e?.name, e?.message);
+    hud.status(`CLICK THE VIEW AGAIN TO CAPTURE THE MOUSE · ${(e?.message || e?.name || 'refused').slice(0, 120)}`);
+  });
 }
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0 || !$('boot').hidden) return;
   if (!locked()) captureMouse();
   else if (target) act(target);
 });
-document.addEventListener('pointerlockchange', () => document.body.classList.toggle('locked', locked()));
+document.addEventListener('pointerlockchange', () => {
+  document.body.classList.toggle('locked', locked());
+  if (locked() && $('status').textContent.startsWith('CLICK THE VIEW AGAIN')) hud.status(''); // captured now
+});
 
 function dirTo(point) {
   const d = new THREE.Vector3(point.x - camera.position.x, 0, point.z - camera.position.z);
