@@ -1648,6 +1648,34 @@ export class Net {
     h.edge = h.rtt != null && h.minMs != null && h.rtt < h.minMs * 0.9;
     return h;
   }
+  // ---------------- the globe view (globe/): plain copies of what the floor map shows
+  // what changes: you, each timed host at its server's city, each program's live connection
+  globeSnapshot() {
+    const hex = (c) => '#' + c.getHexString();
+    const place = (g) => ({ lat: g.lat, lon: g.lon, city: g.city.replace(/\s*\(.*\)$/, ''), region: g.region || '', cc: g.cc });
+    const home = this.homeGeo ? place(this.homeGeo) : null;
+    const hosts = [];
+    for (const h of this.geoHosts.values()) {
+      this.geoFacts(h);
+      if (h.geo) hosts.push({ host: h.host, ...place(h.geo), rtt: h.rtt, km: h.km, edge: h.edge, n: h.n, quic: h.quic, color: hex(latColor(h.rtt ?? 150)) });
+    }
+    const conns = [];
+    for (const c of this.connList || []) {
+      const procs = Object.entries(c.byProc || {}).filter(([p]) => !LOOK_SELF.test(p));
+      if (c.geo && procs.length) conns.push({ name: c.name || c.ip, ip: c.ip, port: c.port, ...place(c.geo), procs, km: this.homeGeo ? kmBetween(this.homeGeo, c.geo) : null });
+    }
+    return { home, hosts, conns, connColor: hex(CONN_PIN_COLOR) };
+  }
+  // what doesn't: the undersea cables (a tower's own in its colour) and the internet exchanges
+  globeInfra() {
+    const hex = (c) => '#' + c.getHexString();
+    const cables = INFRA.cables.map((c) => {
+      const m = c.towers.map((t) => this.corps.get(t)).find(Boolean);
+      return { name: c.name, len: c.len, rfs: c.rfs, planned: !!c.planned, owners: c.owners, ownerList: c.ownerList || '', owner: m ? m.name : null, color: hex(m ? m.color.clone().multiplyScalar(1.3) : CABLE_COLOR), lines: c.lines };
+    });
+    const exchanges = INFRA.exchanges.map((x) => ({ name: x.name, city: x.city, country: x.country, lat: x.lat, lon: x.lon, members: x.members, towers: x.towers.map((t) => this.corps.get(t)?.name).filter(Boolean) }));
+    return { cables, exchanges, cableColor: hex(CABLE_COLOR), ixColor: hex(IX_COLOR) };
+  }
   buildGeo() {
     if (!this.geoGroup) {
       this.geoGroup = new THREE.Group();

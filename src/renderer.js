@@ -8,6 +8,7 @@ import { buildDistrict, UP, imageAspect, setImageAspect, forgetImageAspects } fr
 import { fragmentPanel } from './text.js';
 import { Net, HOME, fmtBytes, fmtRate } from './net.js';
 import { createGizmo } from './gizmo.js';
+import { createGlobe } from './globe.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_DISTRICTS = 6;
@@ -255,6 +256,7 @@ const SWITCHES = [
   { id: 'lookups', name: 'PROGRAM LOOKUPS', where: 'THIS PC', what: "The domain names every program on this PC looks up (other accounts' too), from Windows' DNS Client log, starting with about 1,500 already in it; tasklist names the programs. Windows keeps that log off until you turn it on with an admin command (see the README)." },
   { id: 'cookies', name: 'COOKIE JARS', where: 'THIS PC', what: 'Which companies hold cookies on you in Chrome, Edge, Brave and Firefox: each cookie\'s domain, name and dates, never its value.' },
   { id: 'rdns', name: 'ADDRESS NAMES', where: 'GOES OUT', what: 'Asks your DNS server for the name of every address your programs connect to, and of your router, your DNS servers and each router on a traced route. Your DNS server sees that list.' },
+  { id: 'globetiles', name: 'GLOBE STREET MAPS', where: 'GOES OUT', off: true, what: "Street-level map tiles for the globe view (M), from the map library's own tile server (tiles.immersivemap.dev, through Cloudflare), which sees which parts of the world you look at. Off, the globe shows only the world map that ships with the app." },
   { id: 'traces', name: 'ROUTE TRACES', where: 'GOES OUT', what: 'A tracert to 1.1.1.1 and to each site you visit. Every router on the way sees the packets.' },
   { id: 'routes', name: 'LIVE ROUTING FEED', where: 'GOES OUT', key: 'B', what: "The internet's routing changes as they happen, from RIPE NCC's RIS Live (about 25 KB/s)." },
   { id: 'certs', name: 'NEW CERTIFICATES FEED', where: 'GOES OUT', key: 'N', what: "New TLS certificates from Let's Encrypt's public Certificate Transparency log, found through Google's list of logs (about 12 KB/s)." },
@@ -265,7 +267,7 @@ const sw = (() => {
     saved = JSON.parse(localStorage.getItem(SWITCH_KEY)) || {};
   } catch {}
   const o = {};
-  for (const { id } of SWITCHES) if (id !== 'routes' && id !== 'certs') o[id] = saved[id] !== false;
+  for (const { id, off } of SWITCHES) if (id !== 'routes' && id !== 'certs') o[id] = off ? saved[id] === true : saved[id] !== false; // `off`: off until switched on
   return o;
 })();
 const swOn = (id) => (id === 'routes' ? routesOn : id === 'certs' ? certsOn : sw[id]);
@@ -287,6 +289,7 @@ async function applySwitches(changed) {
   if ('traces' in changed) retrace();
   else if ('rdns' in changed) retrace(true); // names on or off: finished traces redrawn, no new tracert
   if ('cookies' in changed && sw.cookies) rescanCookies();
+  if ('globetiles' in changed) globe.streetMapsChanged();
   hud.lookups();
   hud.who();
 }
@@ -482,6 +485,7 @@ const G_PANELS = {
   tools() {
     const rows = [
       gRow('JACK IN…', 'Enter', () => openAddress()),
+      gRow('GLOBE VIEW', 'M', () => globe.toggle(), () => globe.open),
       gRow('BACK TO THE PREVIOUS SITE', '⌫', () => goBack()),
       gRow('OVERVIEW OF THIS SITE', 'F', () => current && flyTo(current.vantage(dirTo(current.origin)), current.focus, 1.4)),
       gRow('RELEASE GRABBED PANELS', 'R', () => releaseAllFragments()),
@@ -517,6 +521,30 @@ function showGizmoPanel(i) {
   if (locked()) document.exitPointerLock(); // free the mouse so the panel can be clicked
 }
 const gizmo = createGizmo({ canvas: $('gizmo'), faces: GIZMO_FACES, onOpen: showGizmoPanel });
+// M: the globe view, over the city (src/globe.js, globe/)
+const globe = createGlobe({
+  net,
+  streetMaps: () => sw.globetiles,
+  glitch: () => glitchAmount / 100,
+  onOpen: () => {
+    if (locked()) document.exitPointerLock();
+    keys.clear();
+    setTarget(null);
+  },
+  onClose: () => {
+    window.focus();
+    clock.getDelta(); // no jump for the time the globe was up
+  },
+  // SHOW IN CITY on the globe: fly to the host's building
+  onShow: (host) => {
+    const t = net.targetFor(host);
+    if (!t) return hud.status(`${host.toUpperCase()} HAS NO BUILDING IN THE CITY`);
+    const a = t.anchor;
+    const eye = a.clone().addScaledVector(dirTo(a), -900).setY(Math.max(300, a.y + 250));
+    flyTo(eye, a, 1.6);
+    hud.status(`${host} · its building in the city`);
+  },
+});
 setInterval(() => gPanel && gPanel.update(), 500);
 
 // ------------------------------------------------------------------ HUD
@@ -716,6 +744,11 @@ addEventListener('keydown', (e) => {
     if (e.code === 'Escape') closeAddress();
     return;
   }
+  // the globe is up but the key reached the city behind it: M or Esc closes it, nothing else acts
+  if (globe.open) {
+    if (e.code === 'KeyM' || e.code === 'Escape') globe.hide();
+    return;
+  }
   keys.add(e.code);
   if (e.code === 'Enter' || e.code === 'Slash') {
     e.preventDefault();
@@ -734,6 +767,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyG') toggleGeo();
   else if (e.code === 'KeyP') toggleLookups();
   else if (e.code === 'KeyO') toggleLog();
+  else if (e.code === 'KeyM') globe.toggle();
   else if (e.code === 'KeyZ') gizmo.turn(-1);
   else if (e.code === 'KeyX') gizmo.turn(1);
   else if (e.code === 'Tab') gizmo.toggle();
@@ -1159,6 +1193,12 @@ const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(0.05, clock.getDelta());
   const t = clock.elapsedTime;
+  if (globe.open) {
+    // the globe covers the city: it keeps gathering, but nothing moves or is drawn
+    net.update(dt);
+    requestAnimationFrame(frame);
+    return;
+  }
   if (autopilot) runAutopilot(dt);
   else steer(dt);
 
@@ -1231,6 +1271,7 @@ window.__deck = {
     return { ...sw, routes: routesOn, certs: certsOn };
   },
   forget: () => ((forgetArmed = Date.now()), forgetStored()),
+  globe: () => (globe.toggle(), globe.open),
   get state() {
     return {
       districts: districts.map((d) => ({ url: d.data.url, counts: d.counts })),

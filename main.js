@@ -1,7 +1,7 @@
 // CYBERDECK — main process.
 // A hidden "probe" window loads real web pages; an extraction script reads their
 // structure, and the renderer turns that structure into a 3D data city.
-const { app, BrowserWindow, ipcMain, session } = require('electron');
+const { app, BrowserWindow, ipcMain, session, protocol } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -18,6 +18,15 @@ const arg = (name) => {
   return hit ? hit.slice(name.length + 3) : null;
 };
 const SHOT = process.argv.includes('--shot');
+
+// The globe view is a page of its own at cyberdeck://globe/, shown in a frame over the city. Its
+// map library loads WebAssembly and worker scripts with fetch, which Chromium never allows from a
+// local file, so it's served from this built-in address instead (the city itself still loads as a
+// file, so nothing it remembers moves). Only the app's own window can open it: the scheme is
+// handled in the default session alone, and the hidden page window lives in another.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'cyberdeck', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true } },
+]);
 const START_URL = arg('url') || 'https://en.wikipedia.org/wiki/Johnny_Mnemonic_(film)';
 const PARTITION = 'persist:cyberdeck';
 // Test runs: `--user-data=<folder>` keeps everything the app stores (settings, switches, cookie-jar
@@ -118,7 +127,7 @@ ipcMain.handle('cookies:scan', async () => {
 // What CYBERDECK may read on this PC and send out, chosen on the boot screen. Nothing here starts
 // until the renderer sends them (when you click JACK IN), and each one is checked again every
 // time it runs, so turning one off mid-session stops it at once.
-const SW = { pc: false, lookups: false, cookies: false, rdns: false, traces: false };
+const SW = { pc: false, lookups: false, cookies: false, rdns: false, traces: false, globetiles: false };
 let switchesIn;
 const switchesArrived = new Promise((r) => (switchesIn = r));
 ipcMain.handle('deck:switches', (_e, s) => {
@@ -144,6 +153,52 @@ ipcMain.handle('deck:switches', (_e, s) => {
   switchesIn();
   return SW;
 });
+
+// ---------------------------------------------------------------- the globe view's address
+// cyberdeck://globe/ serves the globe page (globe/) and its map library (/lib/ → the
+// immersive-map package's dist/ and assets/), nothing else. /empty/ answers every map tile with
+// "nothing here" (204): with GLOBE STREET MAPS off, the globe draws only the world overview the
+// library ships, and its Content-Security-Policy lets it reach no other address. With the switch
+// on, the policy also allows the library's tile server, which then sees the map tiles in view.
+const GLOBE_DIR = path.join(__dirname, 'globe');
+const MAP_LIB = path.join(__dirname, 'node_modules', '@artembobkin', 'immersive-map');
+const GLOBE_TILES = 'https://tiles.immersivemap.dev';
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.webp': 'image/webp', '.png': 'image/png' };
+function globeCsp() {
+  const net = SW.globetiles ? ` ${GLOBE_TILES}` : '';
+  return `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'${net}; frame-ancestors file:`;
+}
+async function serveGlobe(req) {
+  const u = new URL(req.url);
+  const headers = { 'Content-Security-Policy': globeCsp(), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' };
+  if (u.host !== 'globe') return new Response('not found', { status: 404, headers });
+  const p = decodeURIComponent(u.pathname);
+  if (p.startsWith('/empty/')) return new Response(null, { status: 204, headers });
+  let base, rel;
+  if (p.startsWith('/lib/dist/') || p.startsWith('/lib/assets/')) (base = MAP_LIB), (rel = p.slice(5));
+  else if (p === '/fx.js') (base = path.join(__dirname, 'dist')), (rel = 'globe-fx.js'); // src/globe-fx.js, bundled
+  else (base = GLOBE_DIR), (rel = p === '/' ? 'globe.html' : p.slice(1));
+  const file = path.resolve(base, rel);
+  if (!file.startsWith(base + path.sep)) return new Response('not found', { status: 404, headers });
+  let buf;
+  try {
+    buf = await fs.promises.readFile(file);
+  } catch {
+    return new Response('not found', { status: 404, headers });
+  }
+  headers['Content-Type'] = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+  headers['Accept-Ranges'] = 'bytes';
+  // the overview archive is read in pieces (HTTP range requests)
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
+  if (range && (range[1] || range[2])) {
+    let start = range[1] ? +range[1] : Math.max(0, buf.length - +range[2]);
+    let end = range[1] && range[2] ? Math.min(+range[2], buf.length - 1) : buf.length - 1;
+    if (start >= buf.length || start > end) return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${buf.length}` } });
+    headers['Content-Range'] = `bytes ${start}-${end}/${buf.length}`;
+    return new Response(buf.subarray(start, end + 1), { status: 206, headers });
+  }
+  return new Response(buf, { status: 200, headers });
+}
 
 // ---------------------------------------------------------------- extraction
 // Runs inside the loaded page. Must be self-contained.
@@ -812,6 +867,8 @@ ipcMain.handle('deck:forget', async () => {
   await ses.clearHostResolverCache();
   await ses.clearCodeCaches({}).catch(() => {});
   await ses.clearData().catch(() => {}); // site data Chromium keeps outside "storage" too
+  // the globe view's storage too: the map tiles it kept (street maps, if they were on) and its settings
+  await session.defaultSession.clearStorageData({ origin: 'cyberdeck://globe' }).catch(() => {});
   fs.writeFileSync(FORGET_MARK, ''); // and the whole folder goes at the next start
   const summaries = cookies.forget();
   rdnsCache.clear();
@@ -921,6 +978,7 @@ ipcMain.on('deck:ready', () => SHOT && takeShot());
 
 // ---------------------------------------------------------------- app
 app.whenReady().then(() => {
+  protocol.handle('cyberdeck', serveGlobe); // the default session's: the app's own window only
   const ses = session.fromPartition(PARTITION);
   ses.setUserAgent(ses.getUserAgent().replace(/\s(cyberdeck|Electron)\/\S+/g, ''));
   ses.on('will-download', (e) => e.preventDefault());

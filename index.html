@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+        content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src cyberdeck://globe" />
   <title>CYBERDECK</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <canvas id="view"></canvas>
+  <iframe id="globe" title="globe view" hidden></iframe>
 
   <canvas id="gizmo" title="the deck's toolkit: Z · X or drag to turn it, Tab or click the front face to open it"></canvas>
   <div id="gizmo-panel" hidden></div>
@@ -60,6 +61,7 @@
         <dt>Z · X · Tab</dt><dd>the gizmo (lower left): turn it to a face (FEEDS, LOG, SCAN, TOOLS) · open or close that face's panel. Drag or scroll over it to turn it, click the face toward you to open it</dd>
         <dt>O</dt><dd>live request log: a wall beside home listing every request as it finishes, on / off (hidden until you turn it on; remembered)</dd>
         <dt>P</dt><dd>program lookups: threads from this PC to what each program looked up (DNS Client log) on / off (remembered)</dd>
+        <dt>M</dt><dd>the globe view: the same session on a planet (servers, programs' connections, cables, exchanges, and 12,896 communication satellites moving in orbit). Drag to turn it, right-drag to tilt, scroll to zoom, click a light for details; M or Esc comes back</dd>
         <dt>G</dt><dd>speed and distance: servers pinned to their cities on the map below, coloured by round trip, on / off (remembered)</dd>
         <dt>L</dt><dd>security walls (how each connection was encrypted) and cracks (unencrypted, blocked, failed) on / off (remembered)</dd>
         <dt>K</dt><dd>scan the browsers' cookie jars again (who knows you)</dd>
