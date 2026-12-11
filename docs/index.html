@@ -274,6 +274,7 @@
     <a href="#watch">WATCH</a>
     <a href="#inspiration">INSPIRATION</a>
     <a href="#city">THE CITY</a>
+    <a href="#globe">THE GLOBE</a>
     <a href="#built">HOW IT'S BUILT</a>
     <a href="#honest">YOUR PC</a>
     <a href="#download">DOWNLOAD</a>
@@ -367,8 +368,31 @@
   </section>
 
   <!-- ===================================================== -->
+  <section id="globe" class="wrap reveal">
+    <p class="eyebrow">03 · PRESS M</p>
+    <h2>The same session, on the planet</h2>
+    <p class="lede">Press <b>M</b> and the city folds away into a globe, in the same window. Arcs lift off the planet to every server you're talking to, data streams home along them, and the internet's physical layer glows underneath. Drag to turn it, right-drag to tilt, click any light for its details, and press M again to drop back into the city.</p>
+    <figure class="wide">
+      <div class="shot"><img src="img/globe.jpg" alt="The globe view: a glowing planet with arcs from YOU to servers in London, Frankfurt, Montreal, Ashburn and São Paulo, undersea cables traced in cyan, exchanges as gold lights, and thousands of satellites around it" width="1602" height="889" loading="lazy"></div>
+      <figcaption>THE GLOBE: a demo session over the real undersea cables, internet exchanges and communication satellites. Servers are coloured by round-trip time, from green for fast to red for slow.</figcaption>
+    </figure>
+    <div class="grid">
+      <div class="card" style="--c:#3dff8a"><h3>YOUR SESSION</h3><p><b>Servers</b> at their real cities, coloured by speed, with data streaming home along arcs, plus each program's <b>live connections</b>. Click a light to see who's there and how fast it answers.</p></div>
+      <div class="card" style="--c:#2fc8ff"><h3>THE WIRES</h3><p>About 700 <b>undersea cables</b> with light running down them, and the biggest <b>internet exchanges</b> standing as gold beams, sized by how many networks meet there.</p></div>
+      <div class="card" style="--c:#d8f6ff"><h3>12,896 SATELLITES</h3><p>Starlink, OneWeb, Kuiper, Iridium and the <b>geostationary belt</b>, moving in their orbits, at ×60 or ×600 if you like. Click one and its <b>real orbit</b> is traced round the planet.</p></div>
+      <div class="card" style="--c:#ff2a6d"><h3>LASER LINKS</h3><p>A faint web of <b>laser links</b> between Starlink satellites, with sparks running along it. These are drawn, not real data: SpaceX doesn't publish which satellites are linked, so they follow how the network is built.</p></div>
+      <div class="card" style="--c:#ffc857"><h3>OFFLINE BY DEFAULT</h3><p>The world map and the satellites' orbits <b>ship with the app</b>, so the globe fetches nothing. Street-level maps are a switch on the systems check, <b>off</b> unless you turn it on.</p></div>
+      <div class="card" style="--c:#b48cff"><h3>HONEST ORBITS</h3><p>Orbits come from a <b>CelesTrak</b> snapshot dated 2026-12-11 and are moved forward with a simplified model. A low satellite drifts further from its real place every day after that, so this is a picture, not live tracking.</p></div>
+    </div>
+    <figure class="wide">
+      <div class="shot"><img src="img/globe-orbit.jpg" alt="Further out: the planet ringed by the pale geostationary belt, with one Iridium satellite's near-polar orbit traced in magenta and its details panel open" width="1602" height="889" loading="lazy"></div>
+      <figcaption>FURTHER OUT: the geostationary belt rings the planet 35,786 km up. A clicked Iridium satellite's orbit is traced pole to pole, with its operator, height and orbit in the panel. The globe needs WebGPU.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ===================================================== -->
   <section id="built" class="wrap reveal">
-    <p class="eyebrow">03 · HOW IT'S BUILT</p>
+    <p class="eyebrow">04 · HOW IT'S BUILT</p>
     <h2>A real browser, wearing a city</h2>
     <p class="lede">CYBERDECK is an Electron app: Chromium does the browsing, and a Three.js scene draws everything Chromium and Windows report. There's no server and no account. Every map, ranking and lookup table ships inside the app and is read locally.</p>
 
@@ -402,7 +426,7 @@
 
   <!-- ===================================================== -->
   <section id="honest" class="wrap reveal">
-    <p class="eyebrow">04 · YOUR PC, IN THE OPEN</p>
+    <p class="eyebrow">05 · YOUR PC, IN THE OPEN</p>
     <h2>It tells you exactly what it touches</h2>
     <div class="split rev">
       <div>
@@ -411,7 +435,7 @@
           <li><b>Nothing runs until you jack in.</b> No program starts and nothing is read until you click.</li>
           <li><b>Never asks for admin rights.</b> No UAC prompt, no installer, no service, nothing left running when you close it.</li>
           <li><b>Doesn't scan your network.</b> No port scans, no packet capture, no device discovery. It sees only what Windows reports about this PC.</li>
-          <li><b>What it reads stays here.</b> Connections, programs and cookie metadata are drawn locally and never uploaded. What does go out is listed: the pages you visit, route traces, reverse-DNS names, and the two live feeds.</li>
+          <li><b>What it reads stays here.</b> Connections, programs and cookie metadata are drawn locally and never uploaded. What does go out is listed: the pages you visit, route traces, reverse-DNS names, the two live feeds and, only if you switch it on, street maps for the globe.</li>
           <li><b>Forget stored data</b> from the TOOLS face: the cookie-jar summaries and the deck's own browsing profile, gone.</li>
         </ul>
         <p style="margin-top:20px">The <a href="https://github.com/Plicerin/cyberdeck#what-cyberdeck-does-on-your-computer-read-this-first">README</a> lists every file it reads, every command it runs and every byte it sends.</p>
@@ -425,12 +449,12 @@
 
   <!-- ===================================================== -->
   <section id="download" class="wrap reveal">
-    <p class="eyebrow">05 · JACK IN</p>
+    <p class="eyebrow">06 · JACK IN</p>
     <h2>Download and run</h2>
     <div class="split" style="align-items:start">
       <div>
         <h3>PORTABLE BUILD</h3>
-        <p>Download <a href="https://github.com/Plicerin/cyberdeck/releases/latest/download/CYBERDECK-0.3.0-win-x64.zip">CYBERDECK-0.3.0-win-x64.zip</a> (about 210 MB) from the <a href="https://github.com/Plicerin/cyberdeck/releases/latest">latest release</a>, unzip it anywhere and run <code>CYBERDECK.exe</code>. There's no installer, and nothing is written outside the folder except the app's own data in <code>%APPDATA%\cyberdeck</code>.</p>
+        <p>Download <a href="https://github.com/Plicerin/cyberdeck/releases/latest/download/CYBERDECK-0.3.0-win-x64.zip">CYBERDECK-0.3.0-win-x64.zip</a> (about 220 MB) from the <a href="https://github.com/Plicerin/cyberdeck/releases/latest">latest release</a>, unzip it anywhere and run <code>CYBERDECK.exe</code>. There's no installer, and nothing is written outside the folder except the app's own data in <code>%APPDATA%\cyberdeck</code>.</p>
         <div class="warn"><b>WINDOWS WILL WARN YOU.</b> This build isn't code-signed, so SmartScreen shows "Windows protected your PC" the first time. Choose <b>More info → Run anyway</b> if you trust it, or build it yourself from source.</div>
         <p style="font-size:13px;color:var(--muted)">Needs Windows 10 or 11, 64-bit, and a GPU that handles WebGL well. Program lookups need a Windows log you turn on yourself with one admin command; the README explains what that changes first.</p>
       </div>
@@ -443,7 +467,7 @@
 <span class="p">&gt; </span>npm start
 <span class="p">&gt; </span>npm run package          <span class="p"># your own portable zip</span></div>
         <h3 style="margin-top:22px">AT THE CONTROLS</h3>
-        <p style="font-size:13.5px;color:var(--muted)"><b>click the view</b> to capture the mouse, then <b>mouse</b> to look · <b>WASD</b> fly · <b>click</b> with the crosshair to jack in or grab · <b>Enter</b> for any address or search · <b>Backspace</b> back · <b>F</b> overview · <b>Z / X</b> turn the deck · <b>H</b> help</p>
+        <p style="font-size:13.5px;color:var(--muted)"><b>click the view</b> to capture the mouse, then <b>mouse</b> to look · <b>WASD</b> fly · <b>click</b> with the crosshair to jack in or grab · <b>Enter</b> for any address or search · <b>Backspace</b> back · <b>F</b> overview · <b>M</b> the globe · <b>Z / X</b> turn the deck · <b>H</b> help</p>
       </div>
     </div>
   </section>
@@ -460,6 +484,8 @@
       <li>Certificates: Let's Encrypt's Sycamore CT log</li>
       <li>Interconnects and exchanges: <a href="https://www.caida.org">CAIDA</a> AS Relationships and IXPs datasets</li>
       <li>Undersea cables: <a href="https://www.submarinecablemap.com">TeleGeography Submarine Cable Map</a></li>
+      <li>Satellite orbits: <a href="https://celestrak.org">CelesTrak</a> (from Space-Track data)</li>
+      <li>The globe: <a href="https://github.com/artembobkin/ImmersiveMapWeb">ImmersiveMap Web</a> (MIT), map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, biomes © RESOLVE (CC BY 4.0)</li>
       <li>Company logos are each company's own site icon and trademark, used only to label its building</li>
     </ul>
   </section>
