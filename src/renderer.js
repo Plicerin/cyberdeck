@@ -159,6 +159,48 @@ function toggleStreets() {
   localStorage.setItem(STREETS_KEY, on ? 'on' : 'off');
   hud.status(`STREET TRAFFIC ${on ? 'ON' : 'OFF'} · public interconnects between towers · T toggles`);
 }
+// U turns the background music on or off; remembered between runs. It starts on JACK IN, loops,
+// fades in and out, and rests while the window is minimized. The track ships with the app.
+const MUSIC_KEY = 'cyberdeck.music';
+const MUSIC_VOLUME = 0.35;
+const music = new Audio('assets/music/drifting-analog-pads.mp3');
+music.loop = true;
+music.volume = 0;
+let musicOn = localStorage.getItem(MUSIC_KEY) !== 'off';
+let musicLive = false; // after JACK IN
+let musicFade = 0;
+// a timer, not animation frames: those stop while the window is minimized
+function fadeMusic(to) {
+  clearInterval(musicFade);
+  if (to > 0 && music.paused) music.play().catch((e) => console.log('[music]', e?.message));
+  const from = music.volume;
+  const t0 = performance.now();
+  const ms = to > 0 ? 2500 : 900;
+  musicFade = setInterval(() => {
+    const k = Math.min(1, Math.max(0, (performance.now() - t0) / ms));
+    music.volume = Math.min(1, Math.max(0, from + (to - from) * k));
+    if (k < 1) return;
+    clearInterval(musicFade);
+    if (to === 0) music.pause();
+  }, 40);
+}
+function syncMusic() {
+  if (document.hidden) {
+    // minimized: rest at once (a fade would only run once the window is back)
+    clearInterval(musicFade);
+    music.pause();
+    music.volume = 0;
+    return;
+  }
+  fadeMusic(musicOn && musicLive ? MUSIC_VOLUME : 0);
+}
+document.addEventListener('visibilitychange', syncMusic);
+function toggleMusic() {
+  musicOn = !musicOn;
+  localStorage.setItem(MUSIC_KEY, musicOn ? 'on' : 'off');
+  syncMusic();
+  hud.status(`MUSIC ${musicOn ? 'ON' : 'OFF'} · U toggles`);
+}
 // B turns the live routing feed (RIPE RIS Live BGP updates) on or off; remembered between runs
 const ROUTES_KEY = 'cyberdeck.routes';
 let routesOn = localStorage.getItem(ROUTES_KEY) !== 'off'; // connected on JACK IN (startSystems)
@@ -495,6 +537,7 @@ const G_PANELS = {
       gRow('FIELD OF VIEW NARROWER', '-', () => setFov(hfov - 5)),
       gRow('FIELD OF VIEW WIDER', '=', () => setFov(hfov + 5)),
       gSlider('GLITCH', () => glitchAmount, setGlitchAmount, (v) => (v ? `${v}%` : 'OFF')),
+      gRow('MUSIC', 'U', toggleMusic, () => musicOn),
       gRow('FULL SCREEN', 'F11', () => window.deck.fullscreen()),
       gRow('CONTROLS', 'H', () => ($('help').hidden = !$('help').hidden), () => !$('help').hidden),
     ];
@@ -759,6 +802,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'F11') window.deck.fullscreen();
   else if (e.code === 'KeyR') releaseAllFragments();
   else if (e.code === 'KeyT') toggleStreets();
+  else if (e.code === 'KeyU') toggleMusic();
   else if (e.code === 'KeyB') toggleRoutes();
   else if (e.code === 'KeyN') toggleCerts();
   else if (e.code === 'KeyI') toggleInfra();
@@ -1254,6 +1298,7 @@ function frame() {
     $('boot').hidden = true;
     $('boot').classList.remove('settings');
     await startSystems();
+    if (!cfg.shot) (musicLive = true), syncMusic();
     hud.status(`ESTABLISHING LINK » ${cfg.startUrl}`, 'busy');
     if (!cfg.shot) captureMouse();
     const d = await jack(cfg.startUrl, new THREE.Vector3(), null);
@@ -1340,6 +1385,9 @@ window.__deck = {
         const r = (x) => +x.toFixed(3);
         return { probe: r(it.w / it.h), decoded: im ? r((im.naturalWidth || im.width) / (im.naturalHeight || im.height)) : null, drawn: r(o.scale.x / o.scale.y), own: imageAspect(it.src) && r(imageAspect(it.src)) };
       }),
+  music: () => ({ on: musicOn, live: musicLive, paused: music.paused, volume: +music.volume.toFixed(2), time: +music.currentTime.toFixed(1), loop: music.loop, error: music.error?.code ?? null }),
+  toggleMusic: () => toggleMusic(),
+  musicSeek: (t) => (music.currentTime = t),
   streets: () => toggleStreets() || { on: net.streetsOn, roadsVisible: net.roadLines.visible, carsVisible: net.cars.points.visible, cars: net.cars.list.length },
   // live routing state: feed status, per-tower counts, alerts; fake(alert) injects a test burst
   routes: () => ({
