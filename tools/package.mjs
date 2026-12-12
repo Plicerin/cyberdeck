@@ -28,7 +28,7 @@ const ignore = [
   // so nothing else from node_modules goes in but the globe's map library (keepMapLib)
   /^\/(node_modules|tools|docs|release|shots|build|\.git|\.claude|\.github)(\/|$)/,
   /^\/package-lock\.json$/,
-  /^\/data\/(cables|ixps|satellites)(\/|$)/, // raw downloads: the app reads what the tools built from them
+  /^\/data\/(cables|ixps|satellites|hq)(\/|$)/, // raw downloads: the app reads what the tools built from them
   /^\/data\/(tranco-|tracker-radar|\d{8}\.as-rel)/,
   /^\/data\/geo\/dbip-/,
   /\.map$/,

@@ -37,6 +37,7 @@ import { CORPS, heightOf, widthOf, formatValue, networkOwner } from './corps.js'
 import INTERCONNECTS from './interconnects.json';
 import SKYLINE from './skyline.json';
 import INFRA from './infra.json';
+import HQ from './hq.json'; // the downtown companies' head offices, from Wikidata (tools/hq.mjs)
 
 const UP = new THREE.Vector3(0, 1, 0);
 export const BLOCK = 1400;
@@ -748,7 +749,8 @@ export class Net {
       }
     }
     node.hasLogo = !!img;
-    const tex = new THREE.CanvasTexture(badgeCanvas(img, node.name, '#' + node.color.getHexString()));
+    node.badge = badgeCanvas(img, node.name, '#' + node.color.getHexString());
+    const tex = new THREE.CanvasTexture(node.badge);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, fog: false, color: 0x9c9c9c, side: THREE.FrontSide, depthWrite: false });
@@ -1657,14 +1659,17 @@ export class Net {
     const hosts = [];
     for (const h of this.geoHosts.values()) {
       this.geoFacts(h);
-      if (h.geo) hosts.push({ host: h.host, ...place(h.geo), rtt: h.rtt, km: h.km, edge: h.edge, n: h.n, quic: h.quic, color: hex(latColor(h.rtt ?? 150)) });
+      if (h.geo) hosts.push({ host: h.host, ...place(h.geo), rtt: h.rtt, km: h.km, edge: h.edge, n: h.n, quic: h.quic, color: hex(latColor(h.rtt ?? 150)), corp: ownerOf(h.host)?.id || null });
     }
     const conns = [];
     for (const c of this.connList || []) {
       const procs = Object.entries(c.byProc || {}).filter(([p]) => !LOOK_SELF.test(p));
-      if (c.geo && procs.length) conns.push({ name: c.name || c.ip, ip: c.ip, port: c.port, ...place(c.geo), procs, km: this.homeGeo ? kmBetween(this.homeGeo, c.geo) : null });
+      if (c.geo && procs.length) conns.push({ name: c.name || c.ip, ip: c.ip, port: c.port, ...place(c.geo), procs, km: this.homeGeo ? kmBetween(this.homeGeo, c.geo) : null, corp: ownerOf(c.name || c.ip)?.id || null });
     }
-    return { home, hosts, conns, connColor: hex(CONN_PIN_COLOR) };
+    // the downtown companies your traffic has reached, as their buildings show it
+    const corps = {};
+    for (const [id, m] of this.corps) if (m.requests || m.conns || m.heat > 0.02) corps[id] = { requests: m.requests, hosts: m.hosts.size, conns: m.conns, heat: +m.heat.toFixed(2) };
+    return { home, hosts, conns, corps, connColor: hex(CONN_PIN_COLOR) };
   }
   // what doesn't: the undersea cables (a tower's own in its colour) and the internet exchanges
   globeInfra() {
@@ -1674,7 +1679,25 @@ export class Net {
       return { name: c.name, len: c.len, rfs: c.rfs, planned: !!c.planned, owners: c.owners, ownerList: c.ownerList || '', owner: m ? m.name : null, color: hex(m ? m.color.clone().multiplyScalar(1.3) : CABLE_COLOR), lines: c.lines };
     });
     const exchanges = INFRA.exchanges.map((x) => ({ name: x.name, city: x.city, country: x.country, lat: x.lat, lon: x.lon, members: x.members, towers: x.towers.map((t) => this.corps.get(t)?.name).filter(Boolean) }));
-    return { cables, exchanges, cableColor: hex(CABLE_COLOR), ixColor: hex(IX_COLOR) };
+    return { cables, exchanges, companies: this.globeCompanies(), hqSource: HQ.source, cableColor: hex(CABLE_COLOR), ixColor: hex(IX_COLOR) };
+  }
+  // the downtown companies, each with its building's colour and its logo badge as a small picture,
+  // and its head office where Wikidata gives one (hq: false for the rest)
+  globeCompanies() {
+    const out = [];
+    for (const [id, m] of this.corps) {
+      const h = HQ.hq[id];
+      let badge = null;
+      if (m.badge) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 64;
+        c.getContext('2d').drawImage(m.badge, 0, 0, 64, 64);
+        badge = c.toDataURL('image/png');
+      }
+      const c = m.corp;
+      out.push({ id, name: c.name, value: c.value, worth: formatValue(c), kind: c.kind, color: '#' + m.color.getHexString(), badge, hq: !!h, ...h });
+    }
+    return out;
   }
   buildGeo() {
     if (!this.geoGroup) {

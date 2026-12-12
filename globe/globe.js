@@ -1,6 +1,7 @@
 // CYBERDECK's globe view: the session on the planet. The city sends a plain copy of what its floor
 // map shows (src/globe.js): you, each timed host at its server's city, each program's live
-// connection, the undersea cables and the internet exchanges; this page draws them with the
+// connection, the undersea cables and the internet exchanges, and the downtown companies at their
+// head offices; this page draws them with the
 // ImmersiveMap library (WebGPU). With GLOBE STREET MAPS off the map is the world overview the
 // library ships (biomes, lakes, main roads), read from this app: nothing is fetched from anywhere.
 import { ImmersiveMap, ImmersiveMapSettings, ImmersiveMapLayersController, ImmersiveMapCameraPosition, CameraFlightOptions } from '/lib/dist/index.js';
@@ -13,6 +14,14 @@ const mk = (tag, cls, text) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   if (text != null) e.textContent = text;
+  return e;
+};
+// a picture (a company's logo badge, sent by the city as a data: URL)
+const img = (cls, src) => {
+  const e = document.createElement('img');
+  e.className = cls;
+  e.src = src;
+  e.alt = '';
   return e;
 };
 const post = (m) => window.parent.postMessage(m, '*'); // the city: only a file: page may frame this one
@@ -76,6 +85,7 @@ const LAYERS = [
   { id: 'programs', name: 'PROGRAMS', color: '#b48cff', layers: ['progArcs', 'programs'] },
   { id: 'cables', name: 'CABLES', color: '#2fc8ff', layers: ['cables'] },
   { id: 'exchanges', name: 'EXCHANGES', color: '#ffc857', layers: ['exchanges'] },
+  { id: 'hq', name: 'HEAD OFFICES', color: '#8fb8ff', layers: ['hq'] }, // the downtown companies', from Wikidata
   { id: 'satellites', name: 'SATELLITES', color: '#d8f6ff', layers: [] }, // drawn by the glow layer only
   { id: 'lasers', name: 'LASER LINKS', color: '#ff2a6d', layers: [] }, // Starlink's, as they're built: not published
   { id: 'names', name: 'NAMES', color: '#ffffff', layers: [] },
@@ -92,10 +102,15 @@ let map = null;
 let fx = null; // the glow layer (src/globe-fx.js), when WebGL is there
 let glitch = 1; // the city's GLITCH slider, 0..1
 let infra = null;
+let corpById = new Map(); // the downtown companies (infra.companies) by id
+let litKey = ''; // which head offices are lit, as last drawn
 let snap = null;
 let streetMaps = false;
 let centered = false;
 const TILT = 0.32; // the opening view's tilt, radians from straight down
+// how far in the world map that ships with the app goes: its roads and borders stop past this, and
+// a little further in there is nothing but black (streets come only with GLOBE STREET MAPS)
+const OFFLINE_MAX_ZOOM = 5.5;
 const taps = { layer: 0, background: 0, satellite: 0 }; // for tests
 let sats = null; // globe/satellites.json, once loaded
 let lastSat = null; // the satellite last clicked, as the glow layer found it
@@ -114,7 +129,12 @@ addEventListener('message', (e) => {
     document.documentElement.style.setProperty('--glitch', String(glitch));
   }
   if (m.type === 'init') init(m);
-  else if (m.type === 'data') {
+  else if (m.type === 'companies' && infra && Array.isArray(m.companies)) {
+    // the same companies again, with logos the city has fetched since
+    infra.companies = m.companies;
+    corpById = new Map(m.companies.map((c) => [c.id, c]));
+    if (map && snap) drawNames();
+  } else if (m.type === 'data') {
     snap = m.snap;
     if (map) drawSession();
   } else if (m.type === 'shown') {
@@ -134,6 +154,8 @@ post({ type: 'hello' });
 async function init(m) {
   if (map || infra) return; // once per page
   infra = m.infra;
+  infra.companies ||= [];
+  corpById = new Map(infra.companies.map((c) => [c.id, c]));
   streetMaps = !!m.streetMaps;
   renderLayerButtons();
   if (!navigator.gpu) return fail('this copy of Chromium has no WebGPU');
@@ -167,7 +189,7 @@ async function init(m) {
     .mapStyle(protomapsBasemapMapStyle(theme))
     .tileSettings({ preparedDiskCacheSizeInBytes: 512 * 2 ** 20 })
     .modelArchiveSettings({ diskCacheSizeInBytes: 256 * 2 ** 20 });
-  if (!streetMaps) settings = settings.tileArchive(OVERVIEW).modelArchive(null);
+  if (!streetMaps) settings = settings.tileArchive(OVERVIEW).modelArchive(null).zoomRange({ maximum: OFFLINE_MAX_ZOOM });
   try {
     map = await ImmersiveMap.create({
       container: $('map'),
@@ -179,6 +201,8 @@ async function init(m) {
     return fail(e?.message || String(e));
   }
   map.ready.catch((e) => console.log('[globe] map tiles failed:', e?.message));
+  // at the offline map's limit, say why it goes no further and what would
+  if (!streetMaps) setInterval(() => ($('edge').hidden = !(map.view.zoom >= OFFLINE_MAX_ZOOM - 0.05)), 250);
   map.onDeviceLost(() => console.log('[globe] graphics device lost; the map rebuilds itself'));
   map.onLayerTap((e) => {
     // a satellite just clicked wins over the ground's cables, arcs and exchanges under it
@@ -227,6 +251,7 @@ async function startFx() {
   }
   fx.setGlitch(glitch);
   fx.setInfra(infra);
+  drawCompanies(true);
   // the communication satellites: a snapshot of their orbits that ships with the app
   fetch('/satellites.json')
     .then((r) => r.json())
@@ -309,11 +334,20 @@ function drawInfra() {
     return { id: i + 1, coordinate: geo(x.lat, x.lon), style: { color: rgba(infra.ixColor, 0.55), radiusPoints: 3 + Math.sqrt(x.members) / 7, strokeColor: rgba(infra.ixColor, 1), strokeWidthPoints: 1.2 } };
   });
   map.layers.register('exchanges', { identity: 'ix:' + infra.exchanges.length, points: ix });
+  // the downtown companies' head offices: a small light each in its building's colour (the glow
+  // layer stands a beam on it)
+  shapes.hq = {};
+  const hq = infra.companies.filter((c) => c.hq).map((c, i) => {
+    shapes.hq[i + 1] = c.id;
+    return { id: i + 1, coordinate: geo(c.lat, c.lon), style: { color: rgba(c.color, 0.35), radiusPoints: 2.5 + Math.sqrt(Math.max(1, c.value)) / 14, strokeColor: rgba(c.color, 0.95), strokeWidthPoints: 1 } };
+  });
+  map.layers.register('hq', { identity: 'hq:' + hq.length, points: hq });
   map.layers.set([
     { id: 'cables', source: 'cables', polylineStyle: { widthPoints: 1.1 } },
     { id: 'progArcs', source: 'progArcs', polylineStyle: { widthPoints: 1 } },
     { id: 'arcs', source: 'arcs', polylineStyle: { widthPoints: 1.4 } },
     { id: 'exchanges', source: 'exchanges' },
+    { id: 'hq', source: 'hq' },
     { id: 'programs', source: 'programs' },
     { id: 'hosts', source: 'hosts' },
     { id: 'home', source: 'home' },
@@ -380,6 +414,7 @@ function drawSession() {
   reg('home', { points: homePts });
   drawNames();
   fx?.setSession(fxSession());
+  drawCompanies();
   // the first time you're known, the globe turns to face you
   if (home && !centered) {
     centered = true;
@@ -390,21 +425,45 @@ function drawSession() {
   const n = snap.hosts.length;
   const sub = $('sub');
   sub.replaceChildren(
-    mk('div', null, `${n} server${n === 1 ? '' : 's'} in ${places.length} place${places.length === 1 ? '' : 's'} · ${snap.conns.length} live connection${snap.conns.length === 1 ? '' : 's'} · ${infra.cables.length} cable${infra.cables.length === 1 ? '' : 's'} · ${infra.exchanges.length} exchange${infra.exchanges.length === 1 ? '' : 's'}`),
+    mk('div', null, `${n} server${n === 1 ? '' : 's'} in ${places.length} place${places.length === 1 ? '' : 's'} · ${snap.conns.length} live connection${snap.conns.length === 1 ? '' : 's'} · ${infra.cables.length} cable${infra.cables.length === 1 ? '' : 's'} · ${infra.exchanges.length} exchange${infra.exchanges.length === 1 ? '' : 's'} · ${infra.companies.filter((c) => c.hq).length} head offices`),
     ...(sats ? [mk('div', null, `${num(sats.sats.length)} communication satellites (${sats.groups.map((g) => `${g.name} ${num(g.count)}`).join(' · ')}), orbits as of ${sats.snapshot}`)] : []),
-    mk('div', null, streetMaps ? 'STREET MAPS ON · map tiles from tiles.immersivemap.dev' : 'WORLD MAP FROM THIS APP · nothing fetched (GLOBE STREET MAPS on the boot screen adds street maps)')
+    mk('div', null, streetMaps ? 'STREET MAPS ON · map tiles from tiles.immersivemap.dev' : 'BUILT-IN WORLD MAP · nothing downloaded (for streets, turn on GLOBE STREET MAPS under TOOLS → SWITCHES in the city)')
   );
 }
 
 // names beside the lights (the map fades them out behind the planet's edge)
+// the head offices' beams: lit for the companies your traffic has reached (redrawn only when that
+// changes, so their light keeps running smoothly)
+function drawCompanies(force) {
+  if (!fx) return;
+  const corps = snap?.corps || {};
+  const key = Object.entries(corps).map(([id, a]) => `${id}:${Math.round(a.heat * 4)}`).sort().join(',');
+  if (key === litKey && !force) return;
+  litKey = key;
+  fx.setCompanies(infra.companies, corps);
+}
+// the logos of the companies that own a place's hosts (up to three, the busiest first)
+function ownerBadges(list) {
+  const n = new Map();
+  for (const h of list) if (h.corp) n.set(h.corp, (n.get(h.corp) || 0) + 1);
+  return [...n.keys()].sort((a, b) => n.get(b) - n.get(a)).map((id) => corpById.get(id)?.badge).filter(Boolean).slice(0, 3);
+}
+const corpName = (id) => (id && corpById.get(id)?.name) || null;
 function drawNames() {
   const items = [];
   const edges = places.find((p) => p.edge);
-  if (show.servers) for (const p of places) if (!p.edge) items.push({ key: 'h:' + p.key, lat: p.lat, lon: p.lon, cls: '', c: p.color, text: p.edge ? 'NEARBY EDGES' : `${p.city}, ${p.cc}`, small: `${p.hosts.length} · ${p.ms != null ? Math.round(p.ms) + ' ms' : '—'}` });
+  if (show.servers) for (const p of places) if (!p.edge) items.push({ key: 'h:' + p.key, lat: p.lat, lon: p.lon, cls: '', c: p.color, text: p.edge ? 'NEARBY EDGES' : `${p.city}, ${p.cc}`, small: `${p.hosts.length} · ${p.ms != null ? Math.round(p.ms) + ' ms' : '—'}`, badges: ownerBadges(p.hosts) });
   // programs' places: only the six busiest are named (a click on any light gives its details)
   const busiest = new Set([...progPlaces].sort((a, b) => b.conns.length - a.conns.length).slice(0, 6));
   if (show.programs) for (const p of progPlaces) if (busiest.has(p) && (!show.servers || !places.some((q) => q.key === p.key))) items.push({ key: 'p:' + p.key, lat: p.lat, lon: p.lon, cls: '', c: snap.connColor, text: `${p.city}, ${p.cc}`, small: `${p.conns.length} live` });
   // nearby edges stand at your place: they share your name tag
+  // the head offices of the companies your traffic has reached, with their logos
+  if (show.hq) {
+    for (const [id, a] of Object.entries(snap.corps || {})) {
+      const c = corpById.get(id);
+      if (c?.hq && (a.requests || a.conns)) items.push({ key: 'c:' + id, lat: c.lat, lon: c.lon, cls: 'corp', c: c.color, text: c.name, small: a.requests ? `${num(a.requests)} request${a.requests === 1 ? '' : 's'}` : `${a.conns} live`, badge: c.badge });
+    }
+  }
   if (snap.home) items.push({ key: 'home', lat: snap.home.lat, lon: snap.home.lon, cls: 'home', c: edges && show.servers ? edges.color : '#ffffff', text: 'YOU', small: edges && show.servers ? `+ ${edges.hosts.length} nearby edge${edges.hosts.length === 1 ? '' : 's'} · ${edges.ms != null ? Math.round(edges.ms) + ' ms' : '—'}` : '' });
   // the tags are click-through (globe.css .names), so a click on a light reaches the map
   map.annotations.overlayElement?.classList.add('names');
@@ -412,11 +471,13 @@ function drawNames() {
     id: (it) => it.key,
     anchor: { x: 0, y: 0.5 }, // the tag's left middle on the light; the tag itself starts beside it
     coordinate: (it) => geo(it.lat, it.lon),
-    equals: (a, b) => a.text === b.text && a.small === b.small && a.c === b.c,
+    equals: (a, b) => a.text === b.text && a.small === b.small && a.c === b.c && a.badge === b.badge && String(a.badges) === String(b.badges),
     render: (it) => {
       const e = mk('div', 'tag ' + it.cls, it.text);
       e.style.setProperty('--c', it.c);
+      if (it.badge) e.prepend(img('badge', it.badge));
       if (it.small) e.append(mk('small', null, it.small));
+      for (const b of it.badges || []) e.append(img('own', b));
       return e;
     },
   });
@@ -471,6 +532,7 @@ function openPanel(layer, id) {
   const panel = $('panel');
   const rows = [];
   let kind;
+  let logo = null;
   let title;
   let facts;
   let color;
@@ -505,7 +567,7 @@ function openPanel(layer, id) {
       p.edge ? 'answered faster than light could reach their listed cities: nearby copies (edge or anycast addresses)' : km(p.km),
     ];
     const list = [...p.hosts].sort((a, b) => (a.rtt ?? 1e9) - (b.rtt ?? 1e9));
-    for (const h of list.slice(0, 40)) rows.push(row(h.host, h.rtt != null ? `${Math.round(h.rtt)} ms` : '—', latHex(h.rtt ?? 150), h.host));
+    for (const h of list.slice(0, 40)) rows.push(row(corpName(h.corp) ? `${h.host} · ${corpName(h.corp)}` : h.host, h.rtt != null ? `${Math.round(h.rtt)} ms` : '—', latHex(h.rtt ?? 150), h.host));
     if (list.length > 40) rows.push(mk('div', 'more', `… and ${list.length - 40} more`));
   } else if (layer === 'programs' || layer === 'progArcs') {
     const p = shapes[layer]?.[id];
@@ -514,8 +576,35 @@ function openPanel(layer, id) {
     title = where(p);
     color = snap.connColor;
     facts = [`${p.conns.length} connection${p.conns.length === 1 ? '' : 's'}`, km(p.km), `by ${[...p.procs].sort((a, b) => b[1] - a[1]).map(([pr, n]) => (n > 1 ? `${pr} ×${n}` : pr)).join(', ')}`, 'place as listed (not timed: Windows times only its own browser)'];
-    for (const c of p.conns.slice(0, 40)) rows.push(row(`${c.name}${c.name !== c.ip ? ` (${c.ip})` : ''}:${c.port}`, c.procs.map(([pr]) => pr).join(', '), null, c.name));
+    for (const c of p.conns.slice(0, 40)) rows.push(row(`${c.name}${c.name !== c.ip ? ` (${c.ip})` : ''}:${c.port}${corpName(c.corp) ? ` · ${corpName(c.corp)}` : ''}`, c.procs.map(([pr]) => pr).join(', '), null, c.name));
     if (p.conns.length > 40) rows.push(mk('div', 'more', `… and ${p.conns.length - 40} more`));
+  } else if (layer === 'hq') {
+    const c = corpById.get(shapes.hq?.[id]);
+    if (!c) return;
+    const a = snap?.corps?.[c.id];
+    kind = 'HEAD OFFICE';
+    title = c.name;
+    color = c.color;
+    logo = c.badge;
+    // where its servers answered you: the session's places with its hosts or connections
+    const at = places.filter((p) => p.hosts.some((h) => h.corp === c.id));
+    const progAt = progPlaces.filter((p) => p.conns.some((x) => x.corp === c.id));
+    facts = [
+      `${[c.place, c.country].filter(Boolean).join(', ')}${c.exact ? '' : ' (the city: no address given)'}`,
+      `${c.worth} · ${c.kind}`,
+      a && (a.requests || a.conns) ? `your session: ${num(a.requests)} request${a.requests === 1 ? '' : 's'} to ${a.hosts} host${a.hosts === 1 ? '' : 's'}${a.conns ? `, ${a.conns} live connection${a.conns === 1 ? '' : 's'}` : ''}` : "your session hasn't reached it yet",
+      at.length || progAt.length ? 'a head office is where a company is run from, not where your data goes: its servers that answered you are below' : 'a head office is where a company is run from, not where your data goes',
+      `head office from Wikidata (${c.item})`,
+    ];
+    for (const p of at) {
+      const hs = p.hosts.filter((h) => h.corp === c.id);
+      const ms = median(hs.map((h) => h.rtt).filter((v) => v != null));
+      rows.push(row(`${p.edge ? 'NEARBY EDGE' : where(p)} · ${hs.length} host${hs.length === 1 ? '' : 's'}`, ms != null ? `${Math.round(ms)} ms` : '—', latHex(ms ?? 150), hs[0].host));
+    }
+    for (const p of progAt) {
+      const cs = p.conns.filter((x) => x.corp === c.id);
+      rows.push(row(`${where(p)} · ${cs.length} live connection${cs.length === 1 ? '' : 's'}`, [...new Set(cs.flatMap((x) => x.procs.map(([pr]) => pr)))].join(', '), snap.connColor, cs[0].name));
+    }
   } else if (layer === 'exchanges') {
     const x = infra.exchanges[shapes.exchanges?.[id]];
     if (!x) return;
@@ -565,7 +654,7 @@ function openPanel(layer, id) {
   x.type = 'button';
   x.title = 'close';
   x.addEventListener('click', () => (panel.hidden = true));
-  panel.replaceChildren(x, mk('div', 'kind', kind), mk('h3', null, title), f, ...rows);
+  panel.replaceChildren(x, mk('div', 'kind', kind), ...(logo ? [img('logo', logo)] : []), mk('h3', null, title), f, ...rows);
   panel.hidden = false;
   fx?.selectSatellite(layer === 'satellite' ? lastSat?.index : null); // trace its orbit while its details are up
 }
@@ -575,7 +664,7 @@ new MutationObserver(() => $('panel').hidden && fx?.selectSatellite(null)).obser
 // for tests: how much is on the planet
 window.__globe = {
   get state() {
-    return { taps, pointerTarget: window.__pd, up: !!map, streetMaps, places: places.length, hosts: snap?.hosts.length ?? 0, progPlaces: progPlaces.length, cables: infra?.cables.length ?? 0, exchanges: infra?.exchanges.length ?? 0, home: !!snap?.home, view: map && { zoom: +map.view.zoom.toFixed(2) }, fx: fx ? fx.frames : null, fxInfo: fx?.info(), satellites: fx ? fx.satellites : 0, lasers: fx ? fx.lasers : 0, traced: fx ? fx.traced : null };
+    return { taps, pointerTarget: window.__pd, up: !!map, streetMaps, places: places.length, hosts: snap?.hosts.length ?? 0, progPlaces: progPlaces.length, cables: infra?.cables.length ?? 0, exchanges: infra?.exchanges.length ?? 0, home: !!snap?.home, view: map && { zoom: +map.view.zoom.toFixed(2) }, fx: fx ? fx.frames : null, fxInfo: fx?.info(), satellites: fx ? fx.satellites : 0, lasers: fx ? fx.lasers : 0, traced: fx ? fx.traced : null, hq: infra && { companies: infra.companies.length, offices: infra.companies.filter((c) => c.hq).length, logos: infra.companies.filter((c) => c.badge).length, reached: Object.keys(snap?.corps || {}).length, ownedHosts: (snap?.hosts || []).filter((h) => h.corp).length } };
   },
   fly: (lat, lon, zoom, bearing = 0, pitch = 0) => map.camera.fly(ImmersiveMapCameraPosition.make(lat, lon, zoom, bearing, pitch), CameraFlightOptions.make(1.2)),
   tap: (layer, id) => openPanel(layer, id),

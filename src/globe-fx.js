@@ -379,7 +379,7 @@ export function createFx(canvas) {
   always.add(frame.mesh(uniforms), dots(9000, uniforms), halo(uniforms));
   scene.add(always);
 
-  const groups = { servers: new THREE.Group(), programs: new THREE.Group(), cables: new THREE.Group(), exchanges: new THREE.Group(), satellites: new THREE.Group(), lasers: new THREE.Group() };
+  const groups = { servers: new THREE.Group(), programs: new THREE.Group(), cables: new THREE.Group(), exchanges: new THREE.Group(), satellites: new THREE.Group(), lasers: new THREE.Group(), hq: new THREE.Group() };
   for (const g of Object.values(groups)) scene.add(g);
   const clear = (g) => {
     for (const c of [...g.children]) {
@@ -388,6 +388,27 @@ export function createFx(canvas) {
       c.material.dispose();
     }
   };
+
+  // the downtown companies at their head offices: a beam each in its building's colour, as tall
+  // as its value makes its building downtown, dim until your traffic reaches the company; then
+  // bright, with light running up it and a ring rippling out (faster the busier it is now)
+  function setCompanies(list, active = {}) {
+    clear(groups.hq);
+    const b = new Ribbons();
+    const lit = [];
+    for (const c of list) {
+      if (!c.hq) continue;
+      const a = active[c.id];
+      const col = lin(c.color);
+      const h = 0.025 + Math.sqrt(Math.max(1, c.value)) / 900;
+      if (a) {
+        b.add(beam(c.lat, c.lon, h * 1.15), { color: col.map((v) => v * 1.3), base: 1.1, taper: 1, width: 3, pulses: 2, seconds: 2.4 - 1.2 * a.heat, spark: 0.8 });
+        lit.push({ lat: c.lat, lon: c.lon, size: 0.035, color: col, speed: 0.25 + 0.5 * a.heat });
+      } else b.add(beam(c.lat, c.lon, h), { color: col, base: 0.3, taper: 1, width: 1.6 });
+    }
+    groups.hq.add(b.mesh(uniforms));
+    if (lit.length) groups.hq.add(rings(lit, uniforms));
+  }
 
   // the undersea cables and the exchanges, once: light runs down every cable in service, one
   // spark per ~2,500 km, each crossing that in about 3 seconds
@@ -819,6 +840,7 @@ export function createFx(canvas) {
     setSatellites,
     pickSatellite,
     selectSatellite,
+    setCompanies,
     get traced() {
       return chosen ? chosen.i : null;
     },

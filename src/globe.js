@@ -2,7 +2,9 @@
 // at cyberdeck://globe/). M opens it; M or Esc in the globe comes back. The city stops drawing
 // while the globe is up, but keeps gathering, and every 2 seconds sends the globe a plain copy of
 // what its floor map shows: you, each timed host at its server's city, each program's live
-// connection, the undersea cables and the internet exchanges. Nothing else crosses over.
+// connection, the undersea cables and the internet exchanges, and the downtown companies at their
+// head offices with their logo badges and how much of your traffic reached them. Nothing else
+// crosses over.
 const ORIGIN = 'cyberdeck://globe';
 
 export function createGlobe({ net, streetMaps, glitch, onShow, onOpen, onClose }) {
@@ -11,6 +13,12 @@ export function createGlobe({ net, streetMaps, glitch, onShow, onOpen, onClose }
   let loaded = false; // the frame has asked for its data
   let lastSent = '';
   let timer = null;
+  let badges = 0; // logo badges the globe has (the city fetches the logos as it builds downtown)
+  const sendCompanies = () => {
+    const companies = net.globeCompanies();
+    const n = companies.filter((c) => c.badge).length;
+    if (n > badges) (badges = n), send({ type: 'companies', companies });
+  };
 
   const send = (m) => frame.contentWindow?.postMessage(m, ORIGIN);
   const sendData = () => {
@@ -28,7 +36,9 @@ export function createGlobe({ net, streetMaps, glitch, onShow, onOpen, onClose }
     if (m.type === 'hello') {
       loaded = true;
       lastSent = '';
-      send({ type: 'init', streetMaps: streetMaps(), glitch: glitch(), infra: net.globeInfra() });
+      const infra = net.globeInfra();
+      badges = infra.companies.filter((c) => c.badge).length;
+      send({ type: 'init', streetMaps: streetMaps(), glitch: glitch(), infra });
       sendData();
       if (open) send({ type: 'shown', glitch: glitch() });
     } else if (m.type === 'close') hide();
@@ -46,7 +56,7 @@ export function createGlobe({ net, streetMaps, glitch, onShow, onOpen, onClose }
     document.body.classList.add('globe-open');
     onOpen();
     frame.focus();
-    if (loaded) send({ type: 'shown', glitch: glitch() });
+    if (loaded) send({ type: 'shown', glitch: glitch() }), sendCompanies();
     sendData();
     timer = setInterval(sendData, 2000);
   }

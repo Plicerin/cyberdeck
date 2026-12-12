@@ -47,6 +47,10 @@ html, body { margin: 0; height: 100%; background: #01030a; overflow: hidden; col
 
 #hint { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); font-size: 12px; letter-spacing: 0.12em; color: var(--dim); white-space: nowrap; }
 #hint b { color: #fff; font-weight: normal; }
+#edge { position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); width: min(640px, 90vw); text-align: center; font-size: 12px; line-height: 1.6; letter-spacing: 0.04em; color: #ffe2a8; padding: 10px 16px; background: rgba(0, 10, 18, 0.82); border: 1px solid rgba(255, 200, 87, 0.5); }
+#edge b { display: block; margin-bottom: 4px; color: #ffc857; font-weight: normal; letter-spacing: 0.16em; }
+#edge .cost { margin-top: 4px; color: var(--dim); }
+#edge[hidden] { display: none; }
 #fail { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(640px, 80vw); padding: 18px 22px; background: rgba(20, 0, 0, 0.8); border: 1px solid #ff4a3a; color: #ffb0a8; font-size: 13px; line-height: 1.6; text-shadow: none; }
 #fail b { color: #fff; font-weight: normal; letter-spacing: 0.2em; }
 
@@ -57,3 +61,8 @@ html, body { margin: 0; height: 100%; background: #01030a; overflow: hidden; col
 .tag small { color: var(--c); margin-left: 6px; font-size: 10px; }
 .tag.ix { border-left-color: #ffc857; color: #ffe2a8; }
 .tag.home { border-left-color: #fff; letter-spacing: 0.2em; }
+.tag img { display: inline-block; vertical-align: -3px; border-radius: 3px; }
+.tag img.badge { width: 14px; height: 14px; margin-right: 5px; }
+.tag img.own { width: 12px; height: 12px; margin-left: 4px; vertical-align: -2px; }
+.tag.corp { color: #e8f2ff; }
+#panel img.logo { float: right; width: 44px; height: 44px; margin: 6px 22px 4px 10px; border-radius: 8px; }

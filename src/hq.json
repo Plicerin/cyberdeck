@@ -1,0 +1,644 @@
+{
+ "source": "Wikidata (CC0), headquarters location (P159), fetched 2026-12-11",
+ "hq": {
+  "nvidia": {
+   "lat": 37.3733,
+   "lon": -121.966,
+   "place": "Santa Clara",
+   "country": "United States",
+   "item": "Q182477",
+   "itemName": "Nvidia",
+   "exact": true
+  },
+  "apple": {
+   "lat": 37.3346,
+   "lon": -122.009,
+   "place": "Cupertino",
+   "country": "United States",
+   "item": "Q312",
+   "itemName": "Apple Inc.",
+   "exact": true
+  },
+  "microsoft": {
+   "lat": 47.64,
+   "lon": -122.1281,
+   "place": "Redmond",
+   "country": "United States",
+   "item": "Q2283",
+   "itemName": "Microsoft",
+   "exact": true
+  },
+  "google": {
+   "lat": 37.4221,
+   "lon": -122.0844,
+   "place": "Mountain View",
+   "country": "United States",
+   "item": "Q20800404",
+   "itemName": "Alphabet Inc.",
+   "exact": true
+  },
+  "amazon": {
+   "lat": 47.6227,
+   "lon": -122.3362,
+   "place": "Seattle",
+   "country": "United States",
+   "item": "Q3884",
+   "itemName": "Amazon",
+   "exact": true
+  },
+  "meta": {
+   "lat": 37.485,
+   "lon": -122.1475,
+   "place": "Menlo Park",
+   "country": "United States",
+   "item": "Q380",
+   "itemName": "Meta Platforms",
+   "exact": true
+  },
+  "oracle": {
+   "lat": 30.3,
+   "lon": -97.7333,
+   "place": "Austin",
+   "country": "United States",
+   "item": "Q19900",
+   "itemName": "Oracle Corporation",
+   "exact": false
+  },
+  "tencent": {
+   "lat": 22.5168,
+   "lon": 113.9228,
+   "place": "Maling, Yuehai Subdistrict",
+   "country": "People's Republic of China",
+   "item": "Q860580",
+   "itemName": "Tencent",
+   "exact": false
+  },
+  "openai": {
+   "lat": 37.7622,
+   "lon": -122.4147,
+   "place": "San Francisco",
+   "country": "United States",
+   "item": "Q21708200",
+   "itemName": "OpenAI",
+   "exact": true
+  },
+  "samsung": {
+   "lat": 37.5039,
+   "lon": 127.027,
+   "place": "Samsung Town",
+   "country": "South Korea",
+   "item": "Q20716",
+   "itemName": "Samsung Group",
+   "exact": false
+  },
+  "bytedance": {
+   "lat": 39.904,
+   "lon": 116.4075,
+   "place": "Beijing",
+   "country": "People's Republic of China",
+   "item": "Q55606242",
+   "itemName": "ByteDance",
+   "exact": false
+  },
+  "alibaba": {
+   "lat": 30.25,
+   "lon": 120.1675,
+   "place": "Hangzhou",
+   "country": "People's Republic of China",
+   "item": "Q513307",
+   "itemName": "alibaba.com",
+   "exact": false
+  },
+  "anthropic": {
+   "lat": 37.775,
+   "lon": -122.4194,
+   "place": "San Francisco",
+   "country": "United States",
+   "item": "Q116758847",
+   "itemName": "Anthropic",
+   "exact": false
+  },
+  "salesforce": {
+   "lat": 37.7899,
+   "lon": -122.397,
+   "place": "Salesforce Tower",
+   "country": "United States",
+   "item": "Q941127",
+   "itemName": "Salesforce",
+   "exact": false
+  },
+  "xai": {
+   "lat": 37.81,
+   "lon": -122.37,
+   "place": "San Francisco Bay Area",
+   "country": "United States",
+   "item": "Q120599684",
+   "itemName": "SpaceX Super Intelligence",
+   "exact": false
+  },
+  "disney": {
+   "lat": 34.1569,
+   "lon": -118.3251,
+   "place": "Burbank",
+   "country": "United States",
+   "item": "Q7414",
+   "itemName": "The Walt Disney Company",
+   "exact": true
+  },
+  "shopify": {
+   "lat": 45.4247,
+   "lon": -75.695,
+   "place": "Ottawa",
+   "country": "Canada",
+   "item": "Q7501150",
+   "itemName": "Shopify",
+   "exact": false
+  },
+  "att": {
+   "lat": 32.7798,
+   "lon": -96.7993,
+   "place": "Dallas",
+   "country": "United States",
+   "item": "Q35476",
+   "itemName": "AT&T",
+   "exact": true
+  },
+  "uber": {
+   "lat": 37.7758,
+   "lon": -122.418,
+   "place": "San Francisco",
+   "country": "United States",
+   "item": "Q780442",
+   "itemName": "Uber",
+   "exact": true
+  },
+  "verizon": {
+   "lat": 40.7128,
+   "lon": -74.0061,
+   "place": "New York City",
+   "country": "United States",
+   "item": "Q467752",
+   "itemName": "Verizon",
+   "exact": false
+  },
+  "adobe": {
+   "lat": 37.3308,
+   "lon": -121.8936,
+   "place": "San Jose",
+   "country": "United States",
+   "item": "Q11463",
+   "itemName": "Adobe",
+   "exact": true
+  },
+  "comcast": {
+   "lat": 39.9526,
+   "lon": -75.1652,
+   "place": "Philadelphia",
+   "country": "United States",
+   "item": "Q1113804",
+   "itemName": "Comcast",
+   "exact": true
+  },
+  "spotify": {
+   "lat": 49.6114,
+   "lon": 6.13,
+   "place": "Luxembourg",
+   "country": "Luxembourg",
+   "item": "Q60269744",
+   "itemName": "Spotify Technology",
+   "exact": false
+  },
+  "cloudflare": {
+   "lat": 37.775,
+   "lon": -122.4194,
+   "place": "San Francisco",
+   "country": "United States",
+   "item": "Q4778915",
+   "itemName": "Cloudflare",
+   "exact": false
+  },
+  "reddit": {
+   "lat": 37.775,
+   "lon": -122.4194,
+   "place": "San Francisco",
+   "country": "United States",
+   "item": "Q1136",
+   "itemName": "Reddit",
+   "exact": false
+  },
+  "ebay": {
+   "lat": 37.2953,
+   "lon": -121.9261,
+   "place": "San Jose",
+   "country": "United States",
+   "item": "Q58024",
+   "itemName": "eBay",
+   "exact": true
+  },
+  "zoom": {
+   "lat": 37.3042,
+   "lon": -121.8728,
+   "place": "San Jose",
+   "country": "United States",
+   "item": "Q17460900",
+   "itemName": "Zoom Communications",
+   "exact": false
+  },
+  "epic": {
+   "lat": 35.7789,
+   "lon": -78.8003,
+   "place": "Cary",
+   "country": "United States",
+   "item": "Q739711",
+   "itemName": "Q739711",
+   "exact": true
+  },
+  "akamai": {
+   "lat": 42.3643,
+   "lon": -71.089,
+   "place": "Cambridge",
+   "country": "United States",
+   "item": "Q415598",
+   "itemName": "Akamai Technologies",
+   "exact": true
+  },
+  "valve": {
+   "lat": 47.6139,
+   "lon": -122.195,
+   "place": "Bellevue",
+   "country": "United States",
+   "item": "Q193559",
+   "itemName": "Valve Corporation",
+   "exact": true
+  },
+  "dropbox": {
+   "lat": 37.775,
+   "lon": -122.4194,
+   "place": "San Francisco",
+   "country": "United States",
+   "item": "Q15589464",
+   "itemName": "Dropbox Inc.",
+   "exact": false
+  },
+  "digitalocean": {
+   "lat": 40.7128,
+   "lon": -74.0061,
+   "place": "New York City",
+   "country": "United States",
+   "item": "Q17052116",
+   "itemName": "DigitalOcean",
+   "exact": false
+  },
+  "tailscale": {
+   "lat": 43.6703,
+   "lon": -79.3867,
+   "place": "Toronto",
+   "country": "Canada",
+   "item": "Q108766392",
+   "itemName": "Tailscale Inc.",
+   "exact": false
+  },
+  "fastly": {
+   "lat": 37.775,
+   "lon": -122.4194,
+   "place": "San Francisco",
+   "country": "United States",
+   "item": "Q34045622",
+   "itemName": "Fastly",
+   "exact": false
+  },
+  "mozilla": {
+   "lat": 37.7896,
+   "lon": -122.3891,
+   "place": "San Francisco",
+   "country": "United States",
+   "item": "Q169925",
+   "itemName": "Mozilla Corporation",
+   "exact": true
+  },
+  "wikimedia": {
+   "lat": 37.7892,
+   "lon": -122.4034,
+   "place": "San Francisco",
+   "country": "United States",
+   "item": "Q180",
+   "itemName": "Q180",
+   "exact": true
+  },
+  "walmart": {
+   "lat": 36.3656,
+   "lon": -94.2203,
+   "place": "Bentonville",
+   "country": "United States",
+   "item": "Q483551",
+   "itemName": "Q483551",
+   "exact": true
+  },
+  "autodesk": {
+   "lat": 37.775,
+   "lon": -122.4194,
+   "place": "San Francisco",
+   "country": "United States",
+   "item": "Q628051",
+   "itemName": "Autodesk",
+   "exact": false
+  },
+  "wbd": {
+   "lat": 40.7128,
+   "lon": -74.0061,
+   "place": "New York City",
+   "country": "United States",
+   "item": "Q107074885",
+   "itemName": "Warner Bros. Discovery",
+   "exact": false
+  },
+  "fox": {
+   "lat": 40.7586,
+   "lon": -73.9822,
+   "place": "1211 Avenue of the Americas",
+   "country": "United States",
+   "item": "Q166419",
+   "itemName": "Fox Broadcasting Company",
+   "exact": false
+  },
+  "nomura": {
+   "lat": 35.6894,
+   "lon": 139.6917,
+   "place": "Tokyo",
+   "country": "Japan",
+   "item": "Q1295105",
+   "itemName": "Nomura Holdings",
+   "exact": false
+  },
+  "trimble": {
+   "lat": 39.8361,
+   "lon": -105.0372,
+   "place": "Westminster",
+   "country": "United States",
+   "item": "Q2297063",
+   "itemName": "Trimble",
+   "exact": false
+  },
+  "unity": {
+   "lat": 37.7871,
+   "lon": -122.4034,
+   "place": "San Francisco",
+   "country": "United States",
+   "item": "Q7893816",
+   "itemName": "Unity Technologies",
+   "exact": true
+  },
+  "vercel": {
+   "lat": 37.775,
+   "lon": -122.4194,
+   "place": "San Francisco",
+   "country": "United States",
+   "item": "Q56069184",
+   "itemName": "Vercel Inc.",
+   "exact": false
+  },
+  "aa": {
+   "lat": 32.8247,
+   "lon": -97.0661,
+   "place": "Fort Worth",
+   "country": "United States",
+   "item": "Q32396",
+   "itemName": "American Airlines",
+   "exact": true
+  },
+  "wix": {
+   "lat": 32.08,
+   "lon": 34.78,
+   "place": "Tel Aviv",
+   "country": "Israel",
+   "item": "Q420506",
+   "itemName": "Wix.com",
+   "exact": false
+  },
+  "elevenlabs": {
+   "lat": 51.5072,
+   "lon": -0.1275,
+   "place": "London",
+   "country": "United Kingdom",
+   "item": "Q116798355",
+   "itemName": "ElevenLabs",
+   "exact": false
+  },
+  "huggingface": {
+   "lat": 48.8567,
+   "lon": 2.3522,
+   "place": "Paris",
+   "country": "France",
+   "item": "Q108943604",
+   "itemName": "Hugging Face",
+   "exact": false
+  },
+  "suno": {
+   "lat": 42.3,
+   "lon": -71.8,
+   "place": "Massachusetts",
+   "country": "United States",
+   "item": "Q137372147",
+   "itemName": "Suno, Inc.",
+   "exact": false
+  },
+  "netlify": {
+   "lat": 37.7603,
+   "lon": -122.3881,
+   "place": "San Francisco",
+   "country": "United States",
+   "item": "Q56102498",
+   "itemName": "Netlify",
+   "exact": true
+  },
+  "grubhub": {
+   "lat": 41.8819,
+   "lon": -87.6278,
+   "place": "Chicago",
+   "country": "United States",
+   "item": "Q17019647",
+   "itemName": "Grubhub",
+   "exact": false
+  },
+  "archive": {
+   "lat": 37.7823,
+   "lon": -122.4716,
+   "place": "Fourth Church of Christ, Scientist",
+   "country": "United States",
+   "item": "Q461",
+   "itemName": "Internet Archive",
+   "exact": true
+  },
+  "broadcom": {
+   "lat": 37.3042,
+   "lon": -121.8728,
+   "place": "San Jose",
+   "country": "United States",
+   "item": "Q790060",
+   "itemName": "Broadcom",
+   "exact": false
+  },
+  "tsmc": {
+   "lat": 24.7696,
+   "lon": 121.0121,
+   "place": "Hsinchu Science Park",
+   "country": "Taiwan",
+   "item": "Q713418",
+   "itemName": "TSMC",
+   "exact": true
+  },
+  "tesla": {
+   "lat": 30.3,
+   "lon": -97.7333,
+   "place": "Austin",
+   "country": "United States",
+   "item": "Q478214",
+   "itemName": "Tesla",
+   "exact": false
+  },
+  "berkshire": {
+   "lat": 41.2574,
+   "lon": -95.9654,
+   "place": "Omaha",
+   "country": "United States",
+   "item": "Q217583",
+   "itemName": "Berkshire Hathaway",
+   "exact": true
+  },
+  "lilly": {
+   "lat": 39.7686,
+   "lon": -86.1581,
+   "place": "Indianapolis",
+   "country": "United States",
+   "item": "Q632240",
+   "itemName": "Eli Lilly and Company",
+   "exact": false
+  },
+  "jpmorgan": {
+   "lat": 40.7561,
+   "lon": -73.9765,
+   "place": "New York City",
+   "country": "United States",
+   "item": "Q192314",
+   "itemName": "JPMorgan Chase",
+   "exact": true
+  },
+  "visa": {
+   "lat": 37.7744,
+   "lon": -122.3883,
+   "place": "Mission Rock",
+   "country": "",
+   "item": "Q328840",
+   "itemName": "Visa Inc.",
+   "exact": false
+  },
+  "mastercard": {
+   "lat": 41.0406,
+   "lon": -73.7144,
+   "place": "Purchase",
+   "country": "United States",
+   "item": "Q489921",
+   "itemName": "Mastercard",
+   "exact": false
+  },
+  "exxon": {
+   "lat": 51.0493,
+   "lon": -114.0667,
+   "place": "Calgary",
+   "country": "Canada",
+   "item": "Q29000343",
+   "itemName": "ExxonMobil (Canada)",
+   "exact": true
+  },
+  "jnj": {
+   "lat": 40.4995,
+   "lon": -74.4416,
+   "place": "New Brunswick",
+   "country": "United States",
+   "item": "Q333718",
+   "itemName": "Johnson & Johnson",
+   "exact": true
+  },
+  "palantir": {
+   "lat": 25.7742,
+   "lon": -80.1936,
+   "place": "Miami",
+   "country": "United States",
+   "item": "Q2047336",
+   "itemName": "Palantir Technologies",
+   "exact": false
+  },
+  "costco": {
+   "lat": 47.5501,
+   "lon": -122.051,
+   "place": "Issaquah",
+   "country": "United States",
+   "item": "Q715583",
+   "itemName": "Costco",
+   "exact": true
+  },
+  "abbvie": {
+   "lat": 42.3172,
+   "lon": -87.8594,
+   "place": "North Chicago",
+   "country": "United States",
+   "item": "Q14662364",
+   "itemName": "AbbVie",
+   "exact": false
+  },
+  "asml": {
+   "lat": 51.4037,
+   "lon": 5.4125,
+   "place": "Veldhoven",
+   "country": "Netherlands",
+   "item": "Q297879",
+   "itemName": "ASML Holding",
+   "exact": true
+  },
+  "bofa": {
+   "lat": 35.2233,
+   "lon": -80.8386,
+   "place": "Charlotte",
+   "country": "United States",
+   "item": "Q487907",
+   "itemName": "Bank of America",
+   "exact": true
+  },
+  "homedepot": {
+   "lat": 33.94,
+   "lon": -84.58,
+   "place": "Cobb County",
+   "country": "United States",
+   "item": "Q864407",
+   "itemName": "The Home Depot",
+   "exact": false
+  },
+  "amd": {
+   "lat": 37.3831,
+   "lon": -121.97,
+   "place": "Santa Clara",
+   "country": "United States",
+   "item": "Q128896",
+   "itemName": "AMD",
+   "exact": true
+  },
+  "pg": {
+   "lat": 39.2885,
+   "lon": -84.353,
+   "place": "Cincinnati",
+   "country": "United States",
+   "item": "Q212405",
+   "itemName": "Procter & Gamble",
+   "exact": true
+  },
+  "icbc": {
+   "lat": 39.904,
+   "lon": 116.4075,
+   "place": "Beijing",
+   "country": "People's Republic of China",
+   "item": "Q26463",
+   "itemName": "Industrial and Commercial Bank of China",
+   "exact": false
+  }
+ }
+}
