@@ -290,7 +290,7 @@
       <p class="tag">the live web, as a city of data</p>
       <p class="sub">A desktop browser for Windows that loads real web pages and builds each one as a district in a glowing wireframe city, then wires that city to your actual network: your connections, the companies behind them, and the internet's own routing as it changes.</p>
       <div class="cta">
-        <a class="btn" href="https://github.com/Plicerin/cyberdeck/releases/latest/download/CYBERDECK-0.3.0-win-x64.zip">DOWNLOAD v0.3.0 · WINDOWS</a>
+        <a class="btn" href="https://github.com/Plicerin/cyberdeck/releases/latest/download/CYBERDECK-0.4.0-win-x64.zip">DOWNLOAD v0.4.0 · WINDOWS</a>
         <a class="btn alt" href="https://github.com/Plicerin/cyberdeck">SOURCE ON GITHUB</a>
       </div>
       <p class="fine">Windows 10/11, 64-bit · portable zip, no installer · free · <a href="#download">read this before running it</a></p>
@@ -377,12 +377,12 @@
       <figcaption>THE GLOBE: a demo session over the real undersea cables, internet exchanges and communication satellites. Servers are coloured by round-trip time, from green for fast to red for slow.</figcaption>
     </figure>
     <div class="grid">
-      <div class="card" style="--c:#3dff8a"><h3>YOUR SESSION</h3><p><b>Servers</b> at their real cities, coloured by speed, with data streaming home along arcs, plus each program's <b>live connections</b>. Click a light to see who's there and how fast it answers.</p></div>
+      <div class="card" style="--c:#3dff8a"><h3>YOUR SESSION</h3><p><b>Servers</b> at their real cities, coloured by speed, with data streaming home along arcs, plus each program's <b>live connections</b>. Each server light carries the <b>logos of the companies</b> that own it. Click a light to see who's there and how fast it answers.</p></div>
+      <div class="card" style="--c:#8fb8ff"><h3>HEAD OFFICES</h3><p>Downtown's companies at their <b>head offices</b>, 71 of them from Wikidata, each a beam in its building's colour. When your traffic reaches a company its beam <b>lights up</b> with its logo, and a click shows which of its servers actually answered you.</p></div>
       <div class="card" style="--c:#2fc8ff"><h3>THE WIRES</h3><p>About 700 <b>undersea cables</b> with light running down them, and the biggest <b>internet exchanges</b> standing as gold beams, sized by how many networks meet there.</p></div>
-      <div class="card" style="--c:#d8f6ff"><h3>12,896 SATELLITES</h3><p>Starlink, OneWeb, Kuiper, Iridium and the <b>geostationary belt</b>, moving in their orbits, at ×60 or ×600 if you like. Click one and its <b>real orbit</b> is traced round the planet.</p></div>
+      <div class="card" style="--c:#d8f6ff"><h3>12,896 SATELLITES</h3><p>Starlink, OneWeb, Kuiper, Iridium and the <b>geostationary belt</b>, moving in their orbits, at ×60 or ×600 if you like. Click one and its <b>real orbit</b> is traced round the planet. The orbits are a snapshot from <b>CelesTrak</b> that drifts from reality day by day: a picture, not live tracking.</p></div>
       <div class="card" style="--c:#ff2a6d"><h3>LASER LINKS</h3><p>A faint web of <b>laser links</b> between Starlink satellites, with sparks running along it. These are drawn, not real data: SpaceX doesn't publish which satellites are linked, so they follow how the network is built.</p></div>
-      <div class="card" style="--c:#ffc857"><h3>OFFLINE BY DEFAULT</h3><p>The world map and the satellites' orbits <b>ship with the app</b>, so the globe fetches nothing. Street-level maps are a switch on the systems check, <b>off</b> unless you turn it on.</p></div>
-      <div class="card" style="--c:#b48cff"><h3>HONEST ORBITS</h3><p>Orbits come from a <b>CelesTrak</b> snapshot dated 2026-12-11 and are moved forward with a simplified model. A low satellite drifts further from its real place every day after that, so this is a picture, not live tracking.</p></div>
+      <div class="card" style="--c:#ffc857"><h3>OFFLINE BY DEFAULT</h3><p>The world map, the orbits and the head offices <b>ship with the app</b>, so the globe downloads nothing. Its built-in map goes down to about country scale; for streets and buildings, turn on <b>Globe street maps</b> under TOOLS → SWITCHES (that map server then sees your IP address).</p></div>
     </div>
     <figure class="wide">
       <div class="shot"><img src="img/globe-orbit.jpg" alt="Further out: the planet ringed by the pale geostationary belt, with one Iridium satellite's near-polar orbit traced in magenta and its details panel open" width="1602" height="889" loading="lazy"></div>
@@ -454,7 +454,7 @@
     <div class="split" style="align-items:start">
       <div>
         <h3>PORTABLE BUILD</h3>
-        <p>Download <a href="https://github.com/Plicerin/cyberdeck/releases/latest/download/CYBERDECK-0.3.0-win-x64.zip">CYBERDECK-0.3.0-win-x64.zip</a> (about 220 MB) from the <a href="https://github.com/Plicerin/cyberdeck/releases/latest">latest release</a>, unzip it anywhere and run <code>CYBERDECK.exe</code>. There's no installer, and nothing is written outside the folder except the app's own data in <code>%APPDATA%\cyberdeck</code>.</p>
+        <p>Download <a href="https://github.com/Plicerin/cyberdeck/releases/latest/download/CYBERDECK-0.4.0-win-x64.zip">CYBERDECK-0.4.0-win-x64.zip</a> (about 220 MB) from the <a href="https://github.com/Plicerin/cyberdeck/releases/latest">latest release</a>, unzip it anywhere and run <code>CYBERDECK.exe</code>. There's no installer, and nothing is written outside the folder except the app's own data in <code>%APPDATA%\cyberdeck</code>.</p>
         <div class="warn"><b>WINDOWS WILL WARN YOU.</b> This build isn't code-signed, so SmartScreen shows "Windows protected your PC" the first time. Choose <b>More info → Run anyway</b> if you trust it, or build it yourself from source.</div>
         <p style="font-size:13px;color:var(--muted)">Needs Windows 10 or 11, 64-bit, and a GPU that handles WebGL well. Program lookups need a Windows log you turn on yourself with one admin command; the README explains what that changes first.</p>
       </div>
@@ -485,6 +485,7 @@
       <li>Interconnects and exchanges: <a href="https://www.caida.org">CAIDA</a> AS Relationships and IXPs datasets</li>
       <li>Undersea cables: <a href="https://www.submarinecablemap.com">TeleGeography Submarine Cable Map</a></li>
       <li>Satellite orbits: <a href="https://celestrak.org">CelesTrak</a> (from Space-Track data)</li>
+      <li>Head offices: <a href="https://www.wikidata.org">Wikidata</a>, CC0</li>
       <li>The globe: <a href="https://github.com/artembobkin/ImmersiveMapWeb">ImmersiveMap Web</a> (MIT), map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, biomes © RESOLVE (CC BY 4.0)</li>
       <li>Company logos are each company's own site icon and trademark, used only to label its building</li>
     </ul>
@@ -493,7 +494,7 @@
 
 <footer>
   <div class="wrap">
-    <p>CYBERDECK v0.3.0 · <a href="https://github.com/Plicerin/cyberdeck">github.com/Plicerin/cyberdeck</a> · code under the <a href="https://github.com/Plicerin/cyberdeck/blob/main/LICENSE">MIT License</a>; bundled data and logos keep their own terms</p>
+    <p>CYBERDECK v0.4.0 · <a href="https://github.com/Plicerin/cyberdeck">github.com/Plicerin/cyberdeck</a> · code under the <a href="https://github.com/Plicerin/cyberdeck/blob/main/LICENSE">MIT License</a>; bundled data and logos keep their own terms</p>
     <p><i>Johnny Mnemonic</i> is a 1995 film directed by Robert Longo from a story and screenplay by William Gibson. CYBERDECK is an independent homage, not affiliated with or endorsed by its makers.</p>
   </div>
 </footer>
